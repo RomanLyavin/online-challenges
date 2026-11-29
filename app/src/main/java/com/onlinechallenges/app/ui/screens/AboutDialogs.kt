@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.onlinechallenges.app.BuildConfig
@@ -46,7 +47,8 @@ fun AboutDialog(
     onDismiss: () -> Unit,
     onUpdate: () -> Unit,
     onEmail: () -> Unit,
-    onGitHub: () -> Unit
+    onGitHub: () -> Unit,
+    onBugReport: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -90,6 +92,13 @@ fun AboutDialog(
                     onClick = onGitHub,
                     contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
                 ) { Text("Репозиторий на GitHub") }
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        onBugReport()
+                    },
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
+                ) { Text(stringResource(R.string.bug_report_button)) }
             }
         },
         confirmButton = {

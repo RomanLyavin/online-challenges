@@ -1,0 +1,9 @@
+name = "online-challenges-bug-report"
+main = "index.js"
+compatibility_date = "2026-11-29"
+
+# Public repository where issues and attached files are published.
+[vars]
+GITHUB_OWNER = "RomanLyavin"
+GITHUB_REPO = "online-challenges"
+BUG_REPORT_BRANCH = "bug-reports"
