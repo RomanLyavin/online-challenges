@@ -48,6 +48,7 @@ import com.onlinechallenges.app.data.SyncManager
 import com.onlinechallenges.app.data.SyncPrefs
 import com.onlinechallenges.app.data.UserAccount
 import com.onlinechallenges.app.data.VerificationCodes
+import com.onlinechallenges.app.data.checkInDeadline
 import com.onlinechallenges.app.data.isoNow
 import com.onlinechallenges.app.data.parseDate
 import com.onlinechallenges.app.data.parseDateOrNull
@@ -1085,7 +1086,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val today = LocalDate.now()
-        if (today.isAfter(challenge.end)) {
+        if (today.isAfter(challenge.checkInDeadline())) {
             uiMessage.value = "Челлендж завершён — отметки закрыты"
             return
         }
@@ -1117,6 +1118,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val challenge = repository.snapshot().challenge(current.challengeId) ?: return
         val today = LocalDate.now()
         val requested = Dates.clamp(parseDate(date), challenge.start, minOf(challenge.end, today))
+        if (today.isAfter(challenge.checkInDeadline())) {
+            uiMessage.value = "Время для отметок истекло: можно успеть только до ${Dates.long(challenge.checkInDeadline())}"
+            draft.value = null
+            back()
+            return
+        }
         val state = repository.snapshot()
         val profile = state.currentProfile() ?: return
         val existing = state.checkIn(current.challengeId, profile.code, requested.toString())
@@ -1198,6 +1205,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val state = repository.snapshot()
         val challenge = state.challenge(current.challengeId) ?: return "Челлендж не найден"
         val profile = state.currentProfile() ?: return "Сначала войдите"
+        if (LocalDate.now().isAfter(challenge.checkInDeadline())) {
+            draft.value = null
+            return "Время для отметок истекло: можно успеть только до ${Dates.long(challenge.checkInDeadline())}"
+        }
         val results = mutableListOf<GoalResult>()
         for (goal in challenge.goals) {
             val raw = current.values[goal.id].orEmpty().trim()
@@ -1270,7 +1281,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val profile = state.currentProfile() ?: return "Сначала войдите"
         val challenge = state.challenge(checkIn.challengeId) ?: return "Челлендж не найден"
         val today = LocalDate.now()
-        if (today.isAfter(challenge.end)) return "Челлендж завершён — подтверждения закрыты"
+        if (today.isAfter(challenge.checkInDeadline())) return "Челлендж завершён — подтверждения закрыты"
         if (!challenge.participantCodes.contains(profile.code)) return "Вы не участвуете в челлендже"
         if (checkIn.userCode == profile.code) return "Нельзя подтверждать свою отметку"
         if (!challenge.participantCodes.contains(checkIn.userCode)) return "Участник не найден"

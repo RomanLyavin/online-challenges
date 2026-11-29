@@ -49,6 +49,18 @@ class HomeChallengeGroupsTest {
     }
 
     @Test
+    fun `finished challenge accepts check-ins for one extra day`() {
+        val endedYesterday = challenge("ended-yesterday", "2026-11-24")
+        val endedTwoDaysAgo = challenge("ended-two-days-ago", "2026-11-23")
+
+        assertEquals(ChallengeStatus.FINISHED, ChallengeStatus.of(endedYesterday, today))
+        assertEquals(true, endedYesterday.canAddCheckIn(today))
+        assertEquals(false, endedTwoDaysAgo.canAddCheckIn(today))
+        assertEquals(LocalDate.of(2026, 11, 25), endedYesterday.checkInDeadline())
+        assertEquals(false, challenge("not-started", "2026-11-30", start = "2026-11-26").canAddCheckIn(today))
+    }
+
+    @Test
     fun `sorts by end date in both directions`() {
         val challenges = listOf(
             challenge("later", "2026-11-30"),

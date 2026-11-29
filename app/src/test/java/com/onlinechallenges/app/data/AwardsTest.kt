@@ -63,6 +63,19 @@ class AwardsTest {
     }
 
     @Test
+    fun `medals wait until the extra check-in day ends`() {
+        val medal = Medal("ch-grace", "Дополнительный день", 1, "2026-11-10T10:00:00Z")
+        val data = AppData(
+            profiles = listOf(profile(medal)),
+            challenges = listOf(challenge("ch-grace", "2026-11-18"))
+        )
+
+        val result = Awards.apply(data, today)
+
+        assertTrue(result.profiles.single().medals.isEmpty())
+    }
+
+    @Test
     fun `medals of a finished challenge are kept`() {
         val medal = Medal("ch-finished", "Завершённый", 1, "2026-11-10T10:00:00Z")
         val data = AppData(

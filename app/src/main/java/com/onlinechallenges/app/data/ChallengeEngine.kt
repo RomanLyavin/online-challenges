@@ -359,7 +359,8 @@ object ChallengeEngine {
                 .thenBy { it.lastActivity ?: LocalDate.MAX }
                 .thenBy { it.code }
         )
-        val finished = today.isAfter(challenge.end)
+        // Медали фиксируются только после того, как закрылись и поздние отметки.
+        val finished = today.isAfter(challenge.checkInDeadline())
         return sorted.mapIndexed { index, score ->
             val place = index + 1
             score.copy(
@@ -409,7 +410,7 @@ object ChallengeEngine {
         today: LocalDate = LocalDate.now(),
         confirmations: List<PeerConfirmation> = emptyList()
     ): List<Profile> {
-        if (!today.isAfter(challenge.end)) return emptyList()
+        if (!today.isAfter(challenge.checkInDeadline())) return emptyList()
         // Медали имеют смысл только при соревновании: одиночке не с кем сравнивать результат.
         if (challenge.participantCodes.distinct().size < 2) return emptyList()
         val ranked = scoreChallenge(

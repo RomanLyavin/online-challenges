@@ -266,6 +266,20 @@ class PrivacyTest {
     }
 
     @Test
+    fun `public standings expose the check-in deadline`() {
+        val data = AppData(
+            profiles = profiles(),
+            challenges = listOf(challenge(visibility = ChallengeVisibility.PUBLIC)),
+            checkIns = listOf(checkIn())
+        )
+
+        val entry = StandingsBuilder.build(data, config, today)
+            .getJSONArray("challenges").getJSONObject(0)
+
+        assertEquals("2026-12-01", entry.getString("checkInDeadline"))
+    }
+
+    @Test
     fun `private medals are excluded from the public leaderboard counts`() {
         val challenge = challenge()
         val medal = Medal(

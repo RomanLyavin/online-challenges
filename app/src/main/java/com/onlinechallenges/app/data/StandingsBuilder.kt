@@ -181,6 +181,7 @@ object StandingsBuilder {
             .put("description", challenge.description)
             .put("startDate", challenge.startDate)
             .put("endDate", challenge.endDate)
+            .put("checkInDeadline", challenge.checkInDeadline().toString())
             .put("mode", challenge.mode.name)
             .put("modeLabel", challenge.mode.label)
             .put("intervalDays", challenge.intervalDays)

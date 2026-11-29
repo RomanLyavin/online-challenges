@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { loadStandings, recentCheckIns } from './lib/data.js'
+import { checkInDeadline, isCheckInOpen, loadStandings, recentCheckIns } from './lib/data.js'
 import { isSupabaseConfigured, supabase, authMessage, webSignUp } from './lib/supabase.js'
 import {
   isValidEmail,
@@ -11,7 +11,7 @@ import { REACTIONS, checkInId, loadReactions, toggleReaction } from './lib/react
 import { joinChallenge, leaveChallenge, loadParticipation, participantName } from './lib/participation.js'
 import donateImage from './assets/donate.jpg'
 
-const APP_VERSION = '1.6.6'
+const APP_VERSION = '1.6.7'
 const SUPPORT_URL = 'https://t.tb.ru/pm_short/AOdA22MAdsS'
 const TABS = [
   { id: 'home', label: 'Главная', icon: '🏠' },
@@ -230,8 +230,10 @@ function App() {
       setError('Нельзя ставить реакцию на свою отметку')
       return
     }
-    if (challenge?.status === 'FINISHED') {
-      setError('В завершённом челлендже реакции недоступны')
+    if (!isCheckInOpen(challenge)) {
+      setError(challenge?.status === 'FINISHED'
+        ? 'В завершённом челлендже реакции недоступны'
+        : 'Реакции доступны только в дни челленджа')
       return
     }
     const challengeInfo = challenge || (standings?.challenges || []).find((c) => c.id === item.challengeId)
@@ -486,6 +488,9 @@ function ChallengeCard({ challenge, summary, participation, participationTableMi
           <span className={isPrivate ? 'chip chip-private' : 'chip'}>{isPrivate ? 'Приватный' : challenge.statusLabel || challenge.status}</span>
           <h3>{challenge.title}</h3>
           {challenge.description && <p>{challenge.description}</p>}
+          {challenge.status === 'FINISHED' && isCheckInOpen(challenge) && (
+            <small className="muted">Отметки за последний день принимаются до {checkInDeadline(challenge)}.</small>
+          )}
         </div>
         <b className="points">{formatNumber(participantCount)} уч.</b>
       </div>
@@ -555,7 +560,7 @@ function RecentRow({ item, summary, participation, participationTableMissing, se
   )
   const joined = joinedFromWeb || joinedFromStandings
   const isOwn = Boolean(ownCode && item.code === ownCode)
-  const canReact = !participationTableMissing && joined && !isOwn && challenge?.status !== 'FINISHED'
+  const canReact = !participationTableMissing && joined && !isOwn && isCheckInOpen(challenge)
   return (
     <div className={compact ? 'recent-row compact' : 'recent-row'}>
       <div className="grow">
