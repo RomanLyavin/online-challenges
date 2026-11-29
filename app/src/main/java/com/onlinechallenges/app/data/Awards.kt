@@ -17,13 +17,13 @@ object Awards {
         // Медали не должны оставаться у удалённого челленджа или у челленджа,
         // которому организатор продлил дату окончания.
         val activeIds = data.challenges
-            .filter { !today.isAfter(it.end) }
+            .filter { !today.isAfter(it.checkInDeadline()) }
             .map { it.id }
             .toSet()
         // Завершённые челленджи с одним участником больше не дают медалей.
         // Ранее выданные медали по ним тоже убираем.
         val singleParticipantIds = data.challenges
-            .filter { today.isAfter(it.end) && it.participantCodes.distinct().size < 2 }
+            .filter { today.isAfter(it.checkInDeadline()) && it.participantCodes.distinct().size < 2 }
             .map { it.id }
             .toSet()
         val hiddenIds = data.deletedChallengeIds.toSet() + activeIds + singleParticipantIds
@@ -37,7 +37,7 @@ object Awards {
             }
         }
         for (challenge in data.challenges) {
-            if (!today.isAfter(challenge.end)) continue
+            if (!today.isAfter(challenge.checkInDeadline())) continue
             val updates = ChallengeEngine.awardMedals(
                 challenge,
                 data.checkIns,

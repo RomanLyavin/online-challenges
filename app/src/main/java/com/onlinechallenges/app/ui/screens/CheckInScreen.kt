@@ -189,8 +189,9 @@ fun CheckInScreen(vm: AppViewModel) {
             )
             Spacer(Modifier.height(12.dp))
             val recentDates = buildList {
-                var d = today
-                val earliest = maxOf(challenge.start, today.minusDays(6))
+                val latest = minOf(today, challenge.end)
+                var d = latest
+                val earliest = maxOf(challenge.start, latest.minusDays(6))
                 while (!d.isBefore(earliest)) {
                     add(d)
                     d = d.minusDays(1)

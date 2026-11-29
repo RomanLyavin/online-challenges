@@ -67,6 +67,12 @@ enum class ChallengeStatus(val label: String) {
     }
 }
 
+/** Отметки можно ставить в день окончания и ещё один полный день после него. */
+fun Challenge.checkInDeadline(): LocalDate = end.plusDays(1)
+
+fun Challenge.canAddCheckIn(today: LocalDate = LocalDate.now()): Boolean =
+    !today.isBefore(start) && !today.isAfter(checkInDeadline())
+
 /** Публичный идентификатор email: сам адрес никогда не попадает в общие JSON. */
 object EmailHasher {
     fun normalize(email: String): String = email.trim().lowercase(Locale.ROOT)

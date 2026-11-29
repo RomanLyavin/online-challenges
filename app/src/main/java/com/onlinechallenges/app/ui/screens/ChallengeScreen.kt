@@ -55,6 +55,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.onlinechallenges.app.data.Challenge
 import com.onlinechallenges.app.data.ChallengeEngine
 import com.onlinechallenges.app.data.ChallengeStatus
+import com.onlinechallenges.app.data.canAddCheckIn
+import com.onlinechallenges.app.data.checkInDeadline
 import com.onlinechallenges.app.data.Dates
 import com.onlinechallenges.app.data.ParticipantScore
 import com.onlinechallenges.app.data.PeriodScore
@@ -259,11 +261,11 @@ fun ChallengeDetailScreen(vm: AppViewModel, challengeId: String) {
                             shape = MaterialTheme.shapes.small
                         ) { Text("Присоединиться к челленджу") }
                     }
-                    joined && status == ChallengeStatus.ACTIVE -> {
+                    joined && challenge.canAddCheckIn(today) -> {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = {
-                                    vm.openCheckIn(challenge.id, today.toString())
+                                    vm.openCheckIn(challenge.id, minOf(today, challenge.end).toString())
                                 },
                                 modifier = Modifier
                                     .weight(1f)
@@ -300,7 +302,11 @@ fun ChallengeDetailScreen(vm: AppViewModel, challengeId: String) {
                 if (status == ChallengeStatus.FINISHED) {
                     Spacer(Modifier.height(8.dp))
                     InfoBanner(
-                        text = "Челлендж завершён. Отметки закрыты, места и медали зафиксированы.",
+                        text = if (challenge.canAddCheckIn(today)) {
+                            "Челлендж завершился, но отметку за последний день можно поставить до ${Dates.long(challenge.checkInDeadline())}."
+                        } else {
+                            "Челлендж завершён. Отметки закрыты, места и медали зафиксированы."
+                        },
                     )
                 }
             }
