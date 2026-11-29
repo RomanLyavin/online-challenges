@@ -9,7 +9,7 @@ Android-приложение и публичный сайт для челлен�
 места.
 
 - Сайт: <https://romanlyavin.github.io/online-challenges/>
-- APK: [OnlineChallenges-1.6.7.apk](OnlineChallenges-1.6.7.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
+- APK: [OnlineChallenges-1.6.8.apk](OnlineChallenges-1.6.8.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
 - Пакет: `com.onlinechallenges.app`
 - Минимальная версия Android: 8.0 (API 26), целевая — API 35
 
@@ -239,6 +239,32 @@ SUPABASE_PUBLISHABLE_KEY=sb_publishable_ваш_ключ
 Допустимо старое имя `SUPABASE_ANON_KEY` вместо `SUPABASE_PUBLISHABLE_KEY` — сборка
 поддерживает оба. URL указывается без `/rest/v1`: SDK ждёт корень проекта.
 
+## Отправка сообщений об ошибке
+
+В Android-приложении («Настройки» → «поделиться багом») и на сайте (вкладка
+«О программе» → «поделиться багом») есть форма: скриншоты и логи, комментарий
+и почта для ответа. Комментарий и почта попадают в **публичный** issue GitHub —
+форма предупреждает об этом. Файлы хранятся в ветке `bug-reports`.
+
+Допустимые расширения: `.png`, `.jpg`, `.jpeg`, `.webp`, `.txt`, `.log`,
+`.json`, суммарно до 10 МБ. Эти правила проверяются и в приложении, и на сайте,
+и на сервере.
+
+Серверная часть — `worker/bug-report` (Cloudflare Worker + GitHub App). Полная
+инструкция по созданию App, ключам, секретам и деплою — в
+`worker/bug-report/README.md`. Рабочий публичный endpoint:
+
+`https://online-challenges-bug-report.trackfix-bug-report.workers.dev`
+
+Он задан в обоих клиентах:
+
+- `web/src/lib/bugReportConfig.js`;
+- `app/src/main/res/values/strings.xml` (`bug_report_endpoint`).
+
+При смене адреса Worker обновите оба файла и пересоберите клиенты. Секреты GitHub
+и приватный ключ в репозиторий не добавляются. Версия приложения при подготовке
+функции не менялась.
+
 ## Сборка
 
 Нужны JDK 17 и Android SDK с platform/build-tools 35.
@@ -254,6 +280,17 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 ```
 
 Готовый APK: `app\build\outputs\apk\release\app-release.apk`.
+
+## Изменения 1.6.8
+
+- Android и сайт: кнопка «поделиться багом» открывает форму со скриншотами и
+  логами, комментарием и почтой для ответа. Отчёт отправляется через Cloudflare
+  Worker в публичный issue GitHub; файлы коммитятся в ветку `bug-reports`.
+  Форма предупреждает, что комментарий и почта видны всем.
+- Ограничения вложений одинаковы в приложении, на сайте и на сервере:
+  `.png`, `.jpg`, `.jpeg`, `.webp`, `.txt`, `.log`, `.json`, суммарно до 10 МБ.
+- Сайт: форма добавлена на вкладку «О программе»; версия приложения и сайта
+  обновлена до 1.6.8.
 
 ## Изменения 1.6.7
 
@@ -453,6 +490,14 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 - Повторный ввод кода приглашения больше не перезаписывает данные челленджа.
 - Организатор может изменить дату окончания и удалить челлендж.
 - Удалённые челленджи и их отметки не возвращаются при синхронизации.
+
+## Проверка APK 1.6.8
+
+- Размер: 10 711 288 байт (10,21 МиБ)
+- SHA-256: `60D49668989642A98CC3E9FDA357954E09C798CF69A714CE45A1A8231FA02B99`
+- Сертификат подписи SHA-256: `9fc6a9cf0ca53fbb668b21f6986ebec27c929a29975903d8169308aa08aee2d8`
+- Подпись APK v2, выравнивание 4 байта
+- Пакет `com.onlinechallenges.app`, versionCode 21, versionName 1.6.8, targetSdk 35
 
 ## Проверка APK 1.6.7
 

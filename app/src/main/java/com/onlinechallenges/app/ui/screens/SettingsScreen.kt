@@ -39,9 +39,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.onlinechallenges.app.BuildConfig
+import com.onlinechallenges.app.R
 import com.onlinechallenges.app.ui.AppViewModel
 import com.onlinechallenges.app.ui.InfoBanner
 import com.onlinechallenges.app.ui.LinkRow
@@ -62,6 +64,7 @@ fun SettingsScreen(vm: AppViewModel) {
     var confirmClearDemo by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showSupport by remember { mutableStateOf(false) }
+    var showBugReport by remember { mutableStateOf(false) }
     var showInstallPermission by remember { mutableStateOf(false) }
     var pendingApk by remember { mutableStateOf<File?>(null) }
     val updateState by vm.updateState.collectAsStateWithLifecycle()
@@ -231,6 +234,11 @@ fun SettingsScreen(vm: AppViewModel) {
             ) { Text("Поддержать") }
         }
         Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { showBugReport = true },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(stringResource(R.string.bug_report_button)) }
+        Spacer(Modifier.height(8.dp))
         Text(
             "Версия ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
                 "Подтверждение email и сброс пароля работают через Supabase Auth: " +
@@ -270,7 +278,8 @@ fun SettingsScreen(vm: AppViewModel) {
             onDismiss = { showAbout = false },
             onUpdate = { showAbout = false; vm.checkForUpdates() },
             onEmail = { openUrl(context, "mailto:lyrv@t-inform.ru") },
-            onGitHub = { openUrl(context, GitHubUpdate.REPO_URL) }
+            onGitHub = { openUrl(context, GitHubUpdate.REPO_URL) },
+            onBugReport = { showBugReport = true }
         )
     }
 
@@ -278,6 +287,13 @@ fun SettingsScreen(vm: AppViewModel) {
         SupportDialog(
             onDismiss = { showSupport = false },
             onSupport = { openUrl(context, SUPPORT_URL) }
+        )
+    }
+
+    if (showBugReport) {
+        BugReportDialog(
+            mode = "settings",
+            onDismiss = { showBugReport = false }
         )
     }
 

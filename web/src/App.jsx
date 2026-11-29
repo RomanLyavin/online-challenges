@@ -9,9 +9,11 @@ import {
 } from './lib/auth.js'
 import { REACTIONS, checkInId, loadReactions, toggleReaction } from './lib/reactions.js'
 import { joinChallenge, leaveChallenge, loadParticipation, participantName } from './lib/participation.js'
+import BugReportDialog from './BugReportDialog.jsx'
+import { BUG_REPORT_TEXTS as BUG_REPORT_TEXT } from './lib/bugReportTexts.js'
 import donateImage from './assets/donate.jpg'
 
-const APP_VERSION = '1.6.7'
+const APP_VERSION = '1.6.8'
 const SUPPORT_URL = 'https://t.tb.ru/pm_short/AOdA22MAdsS'
 const TABS = [
   { id: 'home', label: 'Главная', icon: '🏠' },
@@ -47,6 +49,7 @@ function App() {
   const [participation, setParticipation] = useState([])
   const [participationTableMissing, setParticipationTableMissing] = useState(false)
   const [theme, setTheme] = useState(() => localStorage.getItem('online-challenges-theme') || 'light')
+  const [bugReportOpen, setBugReportOpen] = useState(false)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -348,7 +351,14 @@ function App() {
           />
         )}
         {tab === 'support' && <SupportView />}
-        {tab === 'about' && <AboutView repoUrl={repoUrl} pagesUrl={pagesUrl} onSupport={() => navigate('support')} />}
+        {tab === 'about' && (
+          <AboutView
+            repoUrl={repoUrl}
+            pagesUrl={pagesUrl}
+            onSupport={() => navigate('support')}
+            onBugReport={() => setBugReportOpen(true)}
+          />
+        )}
       </main>
 
       <nav className="bottom-nav" aria-label="Разделы">
@@ -364,6 +374,15 @@ function App() {
           </button>
         ))}
       </nav>
+
+      {bugReportOpen && (
+        <BugReportDialog
+          version={APP_VERSION}
+          mode={tab}
+          settings={{ theme, signedIn: Boolean(session) }}
+          onClose={() => setBugReportOpen(false)}
+        />
+      )}
     </div>
   )
 }
@@ -751,7 +770,7 @@ function SupportView() {
   )
 }
 
-function AboutView({ repoUrl, pagesUrl, onSupport }) {
+function AboutView({ repoUrl, pagesUrl, onSupport, onBugReport }) {
   return (
     <section className="card about-card">
       <span className="chip">Онлайн челленджи</span>
@@ -766,6 +785,7 @@ function AboutView({ repoUrl, pagesUrl, onSupport }) {
         <a href={repoUrl} target="_blank" rel="noreferrer">Исходный код</a>
         <a href={`${repoUrl}/releases/latest`} target="_blank" rel="noreferrer">Скачать APK</a>
         <button type="button" onClick={onSupport}>Поддержать проект</button>
+        <button type="button" onClick={onBugReport}>{BUG_REPORT_TEXT.button}</button>
       </div>
       <p className="muted">Версия {APP_VERSION}. Веб-версия всегда соответствует последней публикации.</p>
     </section>
