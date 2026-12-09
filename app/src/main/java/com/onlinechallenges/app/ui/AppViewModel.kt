@@ -45,6 +45,7 @@ import com.onlinechallenges.app.data.ReactionRepository
 import com.onlinechallenges.app.data.ReactionSummary
 import com.onlinechallenges.app.data.ReactionType
 import com.onlinechallenges.app.data.SupabaseAuth
+import com.onlinechallenges.app.data.SyncDiagnosticLog
 import com.onlinechallenges.app.data.SyncManager
 import com.onlinechallenges.app.data.SyncPrefs
 import com.onlinechallenges.app.data.UserAccount
@@ -1073,7 +1074,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     count
                 }
                 if (failed > 0) {
-                    uiMessage.value = "Челлендж удалён, но не все файлы удалось убрать из GitHub"
+                    uiMessage.value = "Челлендж удалён, но не все файлы удалось убрать"
                 }
             }
         }
@@ -1429,17 +1430,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun testConnection() {
         val current = syncPrefs.load()
         if (!current.isConfigured) {
+            SyncDiagnosticLog.clear()
+            SyncDiagnosticLog.event("TEST_CONNECTION_ERROR", "Sync is not configured")
             syncState.value = syncState.value.copy(message = "Синхронизация не настроена", error = true)
             return
         }
         viewModelScope.launch {
+            SyncDiagnosticLog.clear()
+            SyncDiagnosticLog.event(
+                "TEST_CONNECTION_START",
+                "backend=${if (current.workerConfigured) "SyncWorkerStorage/CloudflareWorker" else "GitHubClient/direct"} " +
+                    "workerConfigured=${current.workerConfigured} directToken=${current.token.isNotBlank()}"
+            )
             syncState.value = syncState.value.copy(running = true, message = "Проверяем подключение…", error = false)
             try {
                 val message = withContext(Dispatchers.IO) {
                     remoteStorageFor(current).testConnection()
                 }
+                SyncDiagnosticLog.event("TEST_CONNECTION_SUCCESS", message)
                 syncState.value = syncState.value.copy(running = false, message = message, error = false)
             } catch (error: Exception) {
+                SyncDiagnosticLog.event("TEST_CONNECTION_ERROR", SyncDiagnosticLog.describe(error))
                 syncState.value = syncState.value.copy(
                     running = false,
                     message = error.message ?: "Не удалось подключиться",

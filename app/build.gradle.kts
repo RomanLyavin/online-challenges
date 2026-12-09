@@ -17,9 +17,7 @@ val localPropertiesFile = rootProject.file("local.properties")
 if (localPropertiesFile.exists()) {
     localPropertiesFile.inputStream().use { localProperties.load(it) }
 }
-// Секреты синхронизации хранятся в local.properties (не в репозитории):
-// github.token больше не встраивается в APK. Записи и чтения идут через
-// Cloudflare Worker (X-Sync-Key), Worker через GitHub App.
+// Секреты синхронизации хранятся в local.properties (не в репозитории).
 val syncWorkerUrl = localProperties.getProperty("sync.worker.url", "").trim()
 val syncWorkerKey = localProperties.getProperty("sync.worker.key", "").trim()
 val supabaseUrl = localProperties.getProperty("SUPABASE_URL", "").trim()
@@ -34,8 +32,8 @@ android {
         applicationId = "com.onlinechallenges.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.6.11"
+        versionCode = 25
+        versionName = "1.6.12"
         buildConfigField("String", "SYNC_WORKER_URL", "\"$syncWorkerUrl\"")
         buildConfigField("String", "SYNC_WORKER_KEY", "\"$syncWorkerKey\"")
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")

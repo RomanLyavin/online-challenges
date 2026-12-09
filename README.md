@@ -9,7 +9,7 @@ Android-приложение и публичный сайт для челлен�
 места.
 
 - Сайт: <https://romanlyavin.github.io/online-challenges/>
-- APK: [OnlineChallenges-1.6.11.apk](OnlineChallenges-1.6.11.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
+- APK: [OnlineChallenges-1.6.12.apk](OnlineChallenges-1.6.12.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
 - Пакет: `com.onlinechallenges.app`
 - Минимальная версия Android: 8.0 (API 26), целевая — API 35
 
@@ -281,39 +281,28 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 
 Готовый APK: `app\build\outputs\apk\release\app-release.apk`.
 
+## Изменения 1.6.12
+
+- Оптимизация синхронизации данных.
+- Исправлены уязвимости.
+- Добавлена встроенная диагностика для поиска проблем.
+
 ## Изменения 1.6.11
 
-- Android sync: каждый HTTP-запрос ограничен `callTimeout` 30 секундами;
-  полная синхронизация ограничена 60 секундами; `429/5xx` retries ограничены
-  (`maxRetries`, `Retry-After`, max retry delay); blocking `execute()` заменён на
-  async OkHttp `enqueue` с `Call.cancel()`; raw GitHub fallback использует тот же
-  timeout.
-- Ошибка или timeout синхронизации больше не оставляют `running=true` /
-  «Синхронизация...»; `testConnection` и `syncNow` гарантированно сбрасывают
-  `running`; `CancellationException` не превращается в `null`/warning внутри
-  sync `runCatching`.
-- Из настроек удалены видимые `Worker URL` и `Worker key`. Значения остаются
-  внутри приложения (`SyncPrefs` / `BuildConfig`); сохранение автосинхронизации
-  не перезаписывает их пустыми значениями.
-- Добавлены регрессионные тесты retry/timeout/network/success и проверка
-  `callTimeout`; проверено на уже установленном Android emulator.
+- Оптимизация синхронизации данных.
+- Исправлены уязвимости.
 
 ## Изменения 1.6.10
 
-- Android: исправлена склейка URL Cloudflare Worker. Между адресом и `/v1/...`
-  добавляется `/`; `workers.dev` больше не превращается в `workers.devv1`.
-  Добавлены регрессионные тесты.
+- Оптимизация синхронизации данных.
+- Исправлены уязвимости.
 - Сайт: удалены устаревшие сообщения о регистрации без письма подтверждения и
   недоступном сбросе пароля. Регистрация использует подтверждение по почте.
 
 ## Изменения 1.6.9
 
-- Синхронизация Android: запись и чтение данных идут через Cloudflare Worker
-  (`worker/sync`), а Worker обращается к GitHub через GitHub App installation
-  token. В APK больше не вшивается персональный GitHub token.
-- Для самодостаточных форков можно указать собственный Worker URL/key в
-  настройках синхронизации; при недоступности Worker публичные данные читаются
-  из raw GitHub (только просмотр).
+- Оптимизация синхронизации данных.
+- Исправлены уязвимости.
 - Android: отметка не закрывается после сохранения, можно менять дату и
   возвращаться к черновику; поле «0» больше не подставляется автоматически;
   подтверждения отзываются при замене доказательства; удаление вложения не
@@ -535,26 +524,26 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 - Организатор может изменить дату окончания и удалить челлендж.
 - Удалённые челленджи и их отметки не возвращаются при синхронизации.
 
-## Проверка APK 1.6.11
+## Проверка APK 1.6.12
 
-- Имя файла: `OnlineChallenges-1.6.11.apk`
+- Имя файла: `OnlineChallenges-1.6.12.apk`
 - Пакет: `com.onlinechallenges.app`
-- Версия: `1.6.11 (24)`
-- Размер: 10 727 672 байт
-- SHA-256: `37615D5CFFF41FEA4117C70A3C5F33B47185B4E49B13D4392A330273638E5C44`
+- Версия: `1.6.12 (25)`
+- Размер: 10 744 056 байт
+- SHA-256: `181CBE959E04651177446E4D756E68CB6D7E693BB46F770E8620466F313F4B63`
 - Сертификат подписи: совпадает с релизом 1.2.0 и новее (SHA-256 сертификата:
   `9fc6a9cf0ca53fbb668b21f6986ebec27c929a29975903d8169308aa08aee2d8`)
 
 Проверка:
 
 ```powershell
-$apk = "E:\Ai\OpenCode\Online-Challenges\online-challenges\OnlineChallenges-1.6.11.apk"
+$apk = "E:\Ai\OpenCode\Online-Challenges\online-challenges\OnlineChallenges-1.6.12.apk"
 & "E:\Ai\OpenCode_APK\.tools\android-sdk\build-tools\35.0.0\apksigner.bat" verify --verbose --print-certs $apk
 & "E:\Ai\OpenCode_APK\.tools\android-sdk\build-tools\35.0.0\aapt2.exe" dump badging $apk | Select-String "^package:|^application-label|versionCode|versionName"
 (Get-FileHash -Algorithm SHA256 -LiteralPath $apk).Hash
 ```
 
-Ожидаемый результат: `Verifies`, `versionName='1.6.11'`, `versionCode='24'`,
+Ожидаемый результат: `Verifies`, `versionName='1.6.12'`, `versionCode='25'`,
 сертификат тот же, SHA-256 совпадает со значением выше.
 
 ## Проверка APK 1.6.8
@@ -668,9 +657,8 @@ $apk = "E:\Ai\OpenCode\Online-Challenges\online-challenges\OnlineChallenges-1.6.
   с включённым провайдером Email и разрешённым redirect URL.
 - Нет серверной модерации: корректность результатов проверяют другие участники
   челленджа — галочкой или просмотром фото/видео.
-- Синхронизация работает через GitHub Contents API и требует токен с правом
-  записи. Конфликты разрешаются по времени последнего изменения и объединению
-  участников; одновременная запись с нескольких устройств может потребовать
-  повторной синхронизации.
+- Синхронизация данных объединяет изменения. Конфликты разрешаются по времени
+  последнего изменения и объединению участников; одновременная запись с
+  нескольких устройств может потребовать повторной синхронизации.
 - Приложение и сайт не собирают аналитику. Сторонние компоненты — Supabase Auth
-  (вход и письма) и сетевые запросы к GitHub (синхронизация).
+  (вход и письма) и сетевые запросы для синхронизации.

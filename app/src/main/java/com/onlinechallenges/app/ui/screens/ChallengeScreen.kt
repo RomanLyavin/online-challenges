@@ -670,7 +670,7 @@ fun ChallengeDetailScreen(vm: AppViewModel, challengeId: String) {
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 "Удаление уберёт челлендж, его отметки и подтверждения. " +
-                                    "Загруженные файлы также удаляются из GitHub.",
+                                    "Загруженные файлы также удаляются.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

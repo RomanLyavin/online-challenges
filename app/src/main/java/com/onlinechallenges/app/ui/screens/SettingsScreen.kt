@@ -1,5 +1,8 @@
 package com.onlinechallenges.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -40,10 +44,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.onlinechallenges.app.BuildConfig
 import com.onlinechallenges.app.R
+import com.onlinechallenges.app.data.SyncDiagnosticLog
 import com.onlinechallenges.app.ui.AppViewModel
 import com.onlinechallenges.app.ui.InfoBanner
 import com.onlinechallenges.app.ui.LinkRow
@@ -58,6 +64,8 @@ import java.io.File
 fun SettingsScreen(vm: AppViewModel) {
     val config by vm.config.collectAsStateWithLifecycle()
     val syncState by vm.syncState.collectAsStateWithLifecycle()
+    val syncLogEntries by SyncDiagnosticLog.entries.collectAsStateWithLifecycle()
+    val syncLogText = syncLogEntries.joinToString("\n")
     val context = LocalContext.current
     var autoSync by remember(config.autoSync) { mutableStateOf(config.autoSync) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -107,8 +115,7 @@ fun SettingsScreen(vm: AppViewModel) {
         Text("Синхронизация", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Общий каталог, челленджи и отметки синхронизируются автоматически. " +
-                "Запись и чтение идут через Cloudflare Worker, внутри APK не хранится токен GitHub.",
+            "Общий каталог, челленджи и отметки синхронизируются автоматически.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -181,6 +188,57 @@ fun SettingsScreen(vm: AppViewModel) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        Spacer(Modifier.height(18.dp))
+        SectionTitle(
+            "Диагностика синхронизации",
+            subtitle = "безопасный лог: этапы, path, статус, время, ошибки; без ключей и тел запросов"
+        )
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = MaterialTheme.shapes.large
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("sync-log", syncLogText))
+                            Toast.makeText(context, "Лог скопирован", Toast.LENGTH_SHORT).show()
+                        },
+                        enabled = syncLogText.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Копировать лог") }
+                    OutlinedButton(
+                        onClick = { SyncDiagnosticLog.clear() },
+                        enabled = syncLogText.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Очистить") }
+                }
+                Spacer(Modifier.height(10.dp))
+                if (syncLogText.isBlank()) {
+                    Text(
+                        "Нажмите «Проверить» или «Синхронизировать», чтобы собрать лог.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    SelectionContainer {
+                        Text(
+                            text = syncLogText,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Перед отправкой проверьте, что лог не содержит секреты; ключи не логируются.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         Spacer(Modifier.height(18.dp))
         SectionTitle("Репозиторий", subtitle = "${config.owner}/${config.repo}")
