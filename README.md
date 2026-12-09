@@ -9,7 +9,7 @@ Android-приложение и публичный сайт для челлен�
 места.
 
 - Сайт: <https://romanlyavin.github.io/online-challenges/>
-- APK: [OnlineChallenges-1.6.9.apk](OnlineChallenges-1.6.8.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
+- APK: [OnlineChallenges-1.6.10.apk](OnlineChallenges-1.6.10.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
 - Пакет: `com.onlinechallenges.app`
 - Минимальная версия Android: 8.0 (API 26), целевая — API 35
 
@@ -281,6 +281,14 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 
 Готовый APK: `app\build\outputs\apk\release\app-release.apk`.
 
+## Изменения 1.6.10
+
+- Android: исправлена склейка URL Cloudflare Worker. Между адресом и `/v1/...`
+  добавляется `/`; `workers.dev` больше не превращается в `workers.devv1`.
+  Добавлены регрессионные тесты.
+- Сайт: удалены устаревшие сообщения о регистрации без письма подтверждения и
+  недоступном сбросе пароля. Регистрация использует подтверждение по почте.
+
 ## Изменения 1.6.9
 
 - Синхронизация Android: запись и чтение данных идут через Cloudflare Worker
@@ -510,26 +518,26 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 - Организатор может изменить дату окончания и удалить челлендж.
 - Удалённые челленджи и их отметки не возвращаются при синхронизации.
 
-## Проверка APK 1.6.9
+## Проверка APK 1.6.10
 
-- Имя файла: `OnlineChallenges-1.6.9.apk`
+- Имя файла: `OnlineChallenges-1.6.10.apk`
 - Пакет: `com.onlinechallenges.app`
-- Версия: `1.6.9 (22)`
-- Размер: 10 711 288 байт
-- SHA-256: `D238D890FEE5DB483423447CE1A9E3DBFA332BAFF55D329ECA3E2F5E43657E2E`
+- Версия: `1.6.10 (23)`
+- Размер: 10 727 672 байт
+- SHA-256: `281FC4CB16B3DFA58D8418C30AF6809BA41AF7D15776CB5C874D95AE9D7D59B7`
 - Сертификат подписи: совпадает с релизом 1.2.0 и новее (SHA-256 сертификата:
   `9fc6a9cf0ca53fbb668b21f6986ebec27c929a29975903d8169308aa08aee2d8`)
 
 Проверка:
 
 ```powershell
-$apk = "E:\Ai\OpenCode\Online-Challenges\online-challenges\OnlineChallenges-1.6.9.apk"
+$apk = "E:\Ai\OpenCode\Online-Challenges\online-challenges\OnlineChallenges-1.6.10.apk"
 & "E:\Ai\OpenCode_APK\.tools\android-sdk\build-tools\35.0.0\apksigner.bat" verify --verbose --print-certs $apk
 & "E:\Ai\OpenCode_APK\.tools\android-sdk\build-tools\35.0.0\aapt2.exe" dump badging $apk | Select-String "^package:|^application-label|versionCode|versionName"
 (Get-FileHash -Algorithm SHA256 -LiteralPath $apk).Hash
 ```
 
-Ожидаемый результат: `Verifies`, `versionName='1.6.9'`, `versionCode='22'`,
+Ожидаемый результат: `Verifies`, `versionName='1.6.10'`, `versionCode='23'`,
 сертификат тот же, SHA-256 совпадает со значением выше.
 
 ## Проверка APK 1.6.8
