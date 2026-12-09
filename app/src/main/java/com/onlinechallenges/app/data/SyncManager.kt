@@ -65,7 +65,7 @@ class SyncManager(
     )
 
     private suspend fun doSync(config: GitHubConfig): SyncSummary {
-        val client = GitHubClient(config)
+        val client: RemoteStorage = remoteStorageFor(config)
         val cache = mutableMapOf<String, RemoteFile?>()
 
         val indexFile = runCatching { client.getFile(PATH_SYNC_INDEX) }.getOrNull()
@@ -278,7 +278,7 @@ class SyncManager(
     }
 
     private suspend fun loadIncremental(
-        client: GitHubClient,
+        client: RemoteStorage,
         index: SyncIndex,
         since: String?,
         cache: MutableMap<String, RemoteFile?>
@@ -336,7 +336,7 @@ class SyncManager(
 
     /** Публикует изменённые записи по датам и возвращает true, если индекс изменился. */
     private suspend fun publishPartitions(
-        client: GitHubClient,
+        client: RemoteStorage,
         cache: MutableMap<String, RemoteFile?>,
         indexFile: RemoteFile?,
         index: SyncIndex?,
@@ -431,7 +431,7 @@ class SyncManager(
     )
 
     private suspend fun writeBucket(
-        client: GitHubClient,
+        client: RemoteStorage,
         cache: MutableMap<String, RemoteFile?>,
         entity: SyncEntity,
         bucket: String,
@@ -449,7 +449,7 @@ class SyncManager(
     }
 
     private suspend fun readFile(
-        client: GitHubClient,
+        client: RemoteStorage,
         path: String,
         cache: MutableMap<String, RemoteFile?>
     ): RemoteFile? {
@@ -459,7 +459,7 @@ class SyncManager(
     }
 
     private suspend fun pushJson(
-        client: GitHubClient,
+        client: RemoteStorage,
         path: String,
         json: JSONObject,
         message: String,
@@ -474,7 +474,7 @@ class SyncManager(
     }
 
     private suspend fun loadPrivateBundle(
-        client: GitHubClient,
+        client: RemoteStorage,
         challengeId: String,
         key: String
     ): RemotePrivate {
@@ -488,7 +488,7 @@ class SyncManager(
     }
 
     private suspend fun pushPrivateBundles(
-        client: GitHubClient,
+        client: RemoteStorage,
         state: AppData,
         remote: Map<String, RemotePrivate>,
         warnings: MutableList<String>
@@ -524,7 +524,7 @@ class SyncManager(
 
     private suspend fun uploadAvatars(
         repo: AppRepository,
-        client: GitHubClient,
+        client: RemoteStorage,
         config: GitHubConfig,
         warnings: MutableList<String>
     ) {
@@ -558,7 +558,7 @@ class SyncManager(
 
     private suspend fun uploadActivityIcons(
         repo: AppRepository,
-        client: GitHubClient,
+        client: RemoteStorage,
         warnings: MutableList<String>
     ) {
         val state = repo.snapshot()
@@ -591,7 +591,7 @@ class SyncManager(
 
     private suspend fun uploadPublicProofs(
         repo: AppRepository,
-        client: GitHubClient,
+        client: RemoteStorage,
         publicChallengeIds: Set<String>,
         warnings: MutableList<String>
     ) {
@@ -663,7 +663,7 @@ class SyncManager(
 
     private suspend fun uploadPrivateMedia(
         repo: AppRepository,
-        client: GitHubClient,
+        client: RemoteStorage,
         warnings: MutableList<String>
     ) {
         val state = repo.snapshot()
@@ -870,9 +870,12 @@ class SyncManager(
             map[key(remoteCheckIn)] = if (localCheckIn == null) {
                 remoteCheckIn.copy(isDemo = false)
             } else {
-                val base = if (remoteCheckIn.updatedAt > localCheckIn.updatedAt) remoteCheckIn else localCheckIn
+                val remoteNewer = remoteCheckIn.updatedAt > localCheckIn.updatedAt
+                val base = if (remoteNewer) remoteCheckIn else localCheckIn
+                val deleted = (localCheckIn.deletedAttachmentIds + remoteCheckIn.deletedAttachmentIds).distinct()
                 base.copy(
-                    results = mergeResults(localCheckIn.results, remoteCheckIn.results, remoteCheckIn.updatedAt > localCheckIn.updatedAt),
+                    results = mergeResults(localCheckIn.results, remoteCheckIn.results, remoteNewer, deleted.toSet()),
+                    deletedAttachmentIds = deleted,
                     isDemo = false
                 )
             }
@@ -906,7 +909,8 @@ class SyncManager(
     private fun mergeResults(
         local: List<GoalResult>,
         remote: List<GoalResult>,
-        remoteIsNewer: Boolean
+        remoteIsNewer: Boolean,
+        deletedAttachmentIds: Set<String> = emptySet()
     ): List<GoalResult> {
         val localByGoal = local.associateBy { it.goalId }
         val remoteByGoal = remote.associateBy { it.goalId }
@@ -915,11 +919,11 @@ class SyncManager(
             val l = localByGoal[goalId]
             val r = remoteByGoal[goalId]
             when {
-                l == null && r != null -> r
-                l != null && r == null -> l
+                l == null && r != null -> r.copy(attachments = r.attachments.filterNot { it.id in deletedAttachmentIds })
+                l != null && r == null -> l.copy(attachments = l.attachments.filterNot { it.id in deletedAttachmentIds })
                 l != null && r != null -> {
                     val base = if (remoteIsNewer) r else l
-                    val attachments = mergeAttachments(l.attachments, r.attachments)
+                    val attachments = mergeAttachments(l.attachments, r.attachments, deletedAttachmentIds)
                     base.copy(actual = if (remoteIsNewer) r.actual else l.actual, attachments = attachments)
                 }
                 else -> error("unreachable")
@@ -927,10 +931,14 @@ class SyncManager(
         }
     }
 
-    private fun mergeAttachments(local: List<Attachment>, remote: List<Attachment>): List<Attachment> {
+    private fun mergeAttachments(
+        local: List<Attachment>,
+        remote: List<Attachment>,
+        deletedAttachmentIds: Set<String> = emptySet()
+    ): List<Attachment> {
         val map = LinkedHashMap<String, Attachment>()
-        local.forEach { map[it.id] = it }
-        remote.forEach { remoteAttachment ->
+        local.filterNot { it.id in deletedAttachmentIds }.forEach { map[it.id] = it }
+        remote.filterNot { it.id in deletedAttachmentIds }.forEach { remoteAttachment ->
             val localAttachment = map[remoteAttachment.id]
             map[remoteAttachment.id] = if (localAttachment == null) {
                 remoteAttachment.copy(localPath = null)

@@ -123,11 +123,11 @@ class AuthPrivacyTest {
     @Test
     fun `auth link params are read from query and fragment`() {
         val link = "https://project.supabase.co/auth/v1/verify" +
-            "?token=pkce_abc&type=recovery&redirect_to=com.onlinechallenges.app%3A%2F%2Fauth" +
+            "?token_hash=pkce_abc&type=recovery&redirect_to=com.onlinechallenges.app%3A%2F%2Fauth" +
             "#error_description=%D0%A1%D1%81%D1%8B%D0%BB%D0%BA%D0%B0+%D0%BD%D0%B5%D0%B4%D0%B5%D0%B9%D1%81%D1%82%D0%B2%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%B0"
 
         assertTrue(SupabaseAuth.isRecoveryRedirect(link))
-        assertEquals("pkce_abc", SupabaseAuth.paramValue(link, "token"))
+        assertEquals("pkce_abc", SupabaseAuth.paramValue(link, "token_hash"))
         assertEquals("com.onlinechallenges.app://auth", SupabaseAuth.paramValue(link, "redirect_to"))
         assertEquals("Ссылка недействительна", SupabaseAuth.redirectError(link))
         assertTrue(
@@ -135,6 +135,7 @@ class AuthPrivacyTest {
                 "com.onlinechallenges.app://auth?type=email_change&token_hash=abc"
             )
         )
+        assertFalse(SupabaseAuth.isRecoveryRedirect("com.onlinechallenges.app://auth?type=recovery"))
     }
 
     @Test

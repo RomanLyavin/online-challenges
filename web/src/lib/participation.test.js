@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+﻿import { describe, expect, it, vi } from 'vitest'
 import { joinChallenge, leaveChallenge, loadParticipation, participantName } from './participation.js'
 
 function fakeClient(result = { data: [], error: null }) {
@@ -20,18 +20,23 @@ describe('participation helpers', () => {
   it('loads participation rows and surfaces errors', async () => {
     const rows = [{ challenge_id: 'ch-1', user_id: 'u-1', user_name: 'Ромка' }]
     const ok = fakeClient({ data: rows, error: null })
-    expect(await loadParticipation(ok.client)).toEqual(rows)
+    expect(await loadParticipation(ok.client, { includeUserId: true })).toEqual(rows)
+    expect(ok.builder.select).toHaveBeenCalledWith('challenge_id,user_id,user_name')
+
+    const pub = fakeClient({ data: [{ challenge_id: 'ch-1', user_name: 'Ромка' }], error: null })
+    await loadParticipation(pub.client)
+    expect(pub.builder.select).toHaveBeenCalledWith('challenge_id,user_name')
 
     const failed = fakeClient({ data: null, error: { message: 'no table' } })
     await expect(loadParticipation(failed.client)).rejects.toMatchObject({ message: 'no table' })
   })
 
-  it('joins only for a signed-in user', async () => {
+  it('joins only for a signed-in user and never sends email as name', async () => {
     const { client, builder } = fakeClient()
     await expect(joinChallenge(client, '', 'Ромка', 'ch-1')).rejects.toThrow('Войдите')
-    expect(await joinChallenge(client, 'u-1', 'Ромка', 'ch-1')).toBe('joined')
+    expect(await joinChallenge(client, 'u-1', '', 'ch-1')).toBe('joined')
     expect(builder.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ challenge_id: 'ch-1', user_id: 'u-1', user_name: 'Ромка' }),
+      expect.objectContaining({ challenge_id: 'ch-1', user_id: 'u-1', user_name: 'Участник' }),
       { onConflict: 'challenge_id,user_id' }
     )
   })
@@ -44,9 +49,9 @@ describe('participation helpers', () => {
     expect(builder.eq).toHaveBeenNthCalledWith(2, 'user_id', 'u-1')
   })
 
-  it('reads the display name from user metadata', () => {
-    expect(participantName({ user_metadata: { name: ' Вика ' } })).toBe('Вика')
-    expect(participantName({ user_metadata: { full_name: 'Ромка' } })).toBe('Ромка')
-    expect(participantName({})).toBe('')
+  it('reads only display_name from user metadata', () => {
+    expect(participantName({ user_metadata: { display_name: ' Вика ' } })).toBe('Вика')
+    expect(participantName({ user_metadata: { name: 'Ромка' } })).toBe('Участник')
+    expect(participantName({ email: 'x@example.com' })).toBe('Участник')
   })
 })

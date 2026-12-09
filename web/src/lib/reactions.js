@@ -23,15 +23,20 @@ export function reactionSummary(rows, userId) {
   return { counts, mine }
 }
 
-export async function loadReactions(client, ids) {
+export async function loadReactions(client, ids, userId = null) {
   if (!client || !ids.length) return { counts: {}, mine: {} }
+  const select = userId ? 'checkin_id,user_id,reaction' : 'checkin_id,reaction'
   const { data, error } = await client
     .from('checkin_reactions')
-    .select('checkin_id,user_id,reaction')
+    .select(select)
     .in('checkin_id', ids)
   if (error) throw error
-  const { data: authData } = await client.auth.getUser()
-  return reactionSummary(data || [], authData?.user?.id)
+  let currentUserId = userId
+  if (!currentUserId) {
+    const { data: authData } = await client.auth.getUser()
+    currentUserId = authData?.user?.id || null
+  }
+  return reactionSummary(data || [], currentUserId)
 }
 
 export async function toggleReaction(client, userId, id, type) {

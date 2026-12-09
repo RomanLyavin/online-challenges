@@ -1,0 +1,21 @@
+name = "online-challenges-sync"
+main = "index.js"
+compatibility_date = "2026-12-09"
+
+[vars]
+GITHUB_OWNER = "RomanLyavin"
+GITHUB_REPO = "online-challenges"
+SYNC_BRANCH = "main"
+
+# Cloudflare Rate Limiting binding: счётчики приблизительные и локальные для colo.
+[[ratelimits]]
+name = "SYNC_RATE_LIMITER"
+namespace_id = "2001"
+simple = { limit = 600, period = 60 }
+
+[[ratelimits]]
+name = "SYNC_DELETE_LIMITER"
+namespace_id = "2002"
+simple = { limit = 10, period = 60 }
+
+workers_dev = true

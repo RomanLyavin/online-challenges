@@ -85,6 +85,8 @@ class AppRepository(val context: Context) {
     private val store = LocalStore(context)
     private val _data = MutableStateFlow(store.load())
     val data: StateFlow<AppData> = _data.asStateFlow()
+    private val writeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var pendingWrite: java.util.concurrent.Future<*>? = null
 
     init {
         // Если сессия ссылается на удалённый аккаунт — сбрасываем её.
@@ -100,14 +102,24 @@ class AppRepository(val context: Context) {
     fun update(transform: (AppData) -> AppData): AppData {
         val updated = transform(_data.value)
         _data.value = updated
-        store.save(updated)
+        enqueueSave(updated)
         return updated
     }
 
     @Synchronized
     fun replace(updated: AppData) {
         _data.value = updated
-        store.save(updated)
+        enqueueSave(updated)
+    }
+
+    @Synchronized
+    private fun enqueueSave(data: AppData) {
+        pendingWrite = writeExecutor.submit { store.save(data) }
+    }
+
+    fun flush() {
+        val task = synchronized(this) { pendingWrite } ?: return
+        runCatching { task.get(10, java.util.concurrent.TimeUnit.SECONDS) }
     }
 
     fun mediaRoot(): File = File(context.filesDir, "media").apply { mkdirs() }

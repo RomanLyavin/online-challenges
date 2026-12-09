@@ -124,7 +124,8 @@ object SupabaseAuth {
     }
 
     /** Ссылка сброса пароля приходит с type=recovery в query или фрагменте. */
-    fun isRecoveryRedirect(raw: String?): Boolean = isType(raw, "recovery")
+    fun isRecoveryRedirect(raw: String?): Boolean =
+        isType(raw, "recovery") && (!paramValue(raw, "token_hash").isNullOrBlank() || !paramValue(raw, "access_token").isNullOrBlank())
 
     fun isEmailChangeRedirect(raw: String?): Boolean = isType(raw, "email_change")
 

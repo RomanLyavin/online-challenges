@@ -35,6 +35,7 @@ import com.onlinechallenges.app.data.GoalResult
 import com.onlinechallenges.app.data.InviteCodes
 import com.onlinechallenges.app.data.MediaException
 import com.onlinechallenges.app.data.MediaManager
+import com.onlinechallenges.app.data.RemoteStorage
 import com.onlinechallenges.app.data.PeerConfirmation
 import com.onlinechallenges.app.data.PrivateBundle
 import com.onlinechallenges.app.data.Profile
@@ -52,6 +53,7 @@ import com.onlinechallenges.app.data.checkInDeadline
 import com.onlinechallenges.app.data.isoNow
 import com.onlinechallenges.app.data.parseDate
 import com.onlinechallenges.app.data.parseDateOrNull
+import com.onlinechallenges.app.data.remoteStorageFor
 import com.onlinechallenges.app.update.ApkVerifier
 import com.onlinechallenges.app.update.GitHubRelease
 import com.onlinechallenges.app.update.GitHubUpdate
@@ -91,6 +93,7 @@ data class CheckInDraft(
     val values: Map<String, String> = emptyMap(),
     val attachments: Map<String, List<Attachment>> = emptyMap(),
     val note: String = "",
+    val deletedAttachmentIds: List<String> = emptyList(),
     val existing: Boolean = false
 )
 
@@ -602,7 +605,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val config = syncPrefs.load()
         val remoteProfile = if (config.isConfigured) {
             runCatching {
-                GitHubClient(config).getFile("data/profiles.json")?.text?.let {
+                remoteStorageFor(config).getFile("data/profiles.json")?.text?.let {
                     PublicProfileLookup.findByEmailHash(it, hash)
                 }
             }.getOrNull()
@@ -936,7 +939,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val joined = withContext(Dispatchers.IO) {
-                    val client = GitHubClient(config)
+                    val client: RemoteStorage = remoteStorageFor(config)
                     val path = SyncManager.privateBundlePath(parsed.challengeId)
                     val remote = client.getFileBytes(path)
                         ?: throw IllegalStateException("Челлендж не найден в репозитории")
@@ -1058,7 +1061,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     remoteFiles
                 }
                 val failed = withContext(Dispatchers.IO) {
-                    val client = GitHubClient(config)
+                    val client: RemoteStorage = remoteStorageFor(config)
                     var count = 0
                     for (path in paths.distinct()) {
                         try {
@@ -1204,7 +1207,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun removeDraftAttachment(goalId: String, attachmentId: String) {
         val current = draft.value ?: return
         val list = current.attachments[goalId].orEmpty().filterNot { it.id == attachmentId }
-        draft.value = current.copy(attachments = current.attachments + (goalId to list))
+        val removed = current.attachments[goalId].orEmpty().firstOrNull { it.id == attachmentId }?.id
+        val deleted = if (removed == null) current.deletedAttachmentIds else (current.deletedAttachmentIds + removed).distinct()
+        draft.value = current.copy(attachments = current.attachments + (goalId to list), deletedAttachmentIds = deleted)
     }
 
     fun saveCheckIn(): String? {
@@ -1236,15 +1241,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val now = isoNow()
         val changedGoalIds = if (existing == null) emptySet() else challenge.goals
             .filter { goal ->
-                val before = existing.resultFor(goal.id)?.actual ?: 0.0
-                val after = results.first { it.goalId == goal.id }.actual
-                kotlin.math.abs(before - after) >= 0.0001
+                val before = existing.resultFor(goal.id)
+                val after = results.first { it.goalId == goal.id }
+                val beforeActual = before?.actual ?: 0.0
+                val actualChanged = kotlin.math.abs(beforeActual - after.actual) >= 0.0001
+                val beforeProof = before?.attachments.orEmpty().map { it.id to (it.remotePath ?: it.localPath ?: "") }.toSet()
+                val afterProof = after.attachments.map { it.id to (it.remotePath ?: it.localPath ?: "") }.toSet()
+                actualChanged || beforeProof != afterProof
             }
             .map { it.id }
             .toSet()
+        val deletedAttachmentIds = (existing?.deletedAttachmentIds.orEmpty() + current.deletedAttachmentIds).distinct()
         val checkIn = existing?.copy(
             results = results,
             note = current.note.trim(),
+            deletedAttachmentIds = deletedAttachmentIds,
             updatedAt = now
         ) ?: CheckIn(
             id = java.util.UUID.randomUUID().toString(),
@@ -1253,6 +1264,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             date = current.date,
             results = results,
             note = current.note.trim(),
+            deletedAttachmentIds = deletedAttachmentIds,
             createdAt = now,
             updatedAt = now
         )
@@ -1400,9 +1412,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------- Синхронизация ----------
 
-    fun saveSyncSettings(autoSync: Boolean): String? {
+    fun saveSyncSettings(autoSync: Boolean, workerUrl: String = "", workerKey: String = ""): String? {
         val current = syncPrefs.load()
-        syncPrefs.save(current.copy(autoSync = autoSync, token = ""))
+        syncPrefs.save(
+            current.copy(
+                autoSync = autoSync,
+                workerUrl = workerUrl.trim(),
+                workerKey = workerKey
+            )
+        )
         config.value = syncPrefs.load()
         uiMessage.value = "Настройки синхронизации сохранены"
         return null
@@ -1418,7 +1436,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             syncState.value = syncState.value.copy(running = true, message = "Проверяем подключение…", error = false)
             try {
                 val message = withContext(Dispatchers.IO) {
-                    com.onlinechallenges.app.data.GitHubClient(current).testConnection()
+                    remoteStorageFor(current).testConnection()
                 }
                 syncState.value = syncState.value.copy(running = false, message = message, error = false)
             } catch (error: Exception) {
@@ -1652,7 +1670,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     // открываем локальную копию без повторного скачивания.
                     if (cached) return@withContext target
 
-                    val client = GitHubClient(syncPrefs.load())
+                    val client: RemoteStorage = remoteStorageFor(syncPrefs.load())
                     val remoteFile = client.getFileBytes(remote)
                         ?: throw IllegalStateException("Файл не найден в репозитории")
                     val bytes = CryptoBox.decryptBytes(remoteFile.bytes, key)
