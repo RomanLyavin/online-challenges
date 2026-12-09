@@ -11,6 +11,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+[Console]::InputEncoding = [Text.Encoding]::UTF8
+$OutputEncoding = [Text.Encoding]::UTF8
+
 $ScriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = Split-Path -Parent $ScriptRoot
 $WorkerDirectory = Join-Path (Join-Path $RepoRoot "worker") "sync"
@@ -60,6 +64,68 @@ function ConvertFrom-SecureStringPlain([Security.SecureString]$SecureValue) {
 
 function Test-CommandAvailable([string]$Name) {
     return $null -ne (Get-Command $Name -ErrorAction SilentlyContinue)
+}
+
+function Test-CloudflareTokenVerify([string]$VerifyUri, [string]$ApiToken, [string]$SourceName) {
+    try {
+        $response = Invoke-RestMethod `
+            -Uri $VerifyUri `
+            -Method Get `
+            -Headers @{ 'Authorization' = "Bearer $ApiToken" } `
+            -TimeoutSec 30
+
+        $status = ""
+        if ($null -ne $response.result -and $response.result.PSObject.Properties.Name -contains 'status') {
+            $status = [string]$response.result.status
+        }
+
+        if ($response.success -eq $true -and $status -eq 'active') {
+            Write-Ok "Cloudflare API token active ($SourceName verify); значение не печатается"
+            return $true
+        }
+
+        Write-Host "Cloudflare token verify ($SourceName): success=$($response.success) status=$status" -ForegroundColor Yellow
+        return $false
+    } catch {
+        $code = 0
+        $message = ''
+        try {
+            if ($_.ErrorDetails -and $_.ErrorDetails.Message) {
+                $errorJson = $_.ErrorDetails.Message | ConvertFrom-Json
+                if ($null -ne $errorJson.errors -and @($errorJson.errors).Count -gt 0) {
+                    $firstError = @($errorJson.errors)[0]
+                    if ($firstError.PSObject.Properties.Name -contains 'code' -and $firstError.code) { $code = [int]$firstError.code }
+                    if ($firstError.PSObject.Properties.Name -contains 'message' -and $firstError.message) { $message = [string]$firstError.message }
+                }
+            }
+        } catch { }
+
+        Write-Host "Cloudflare token verify ($SourceName) failed: code=$code message=$message" -ForegroundColor Yellow
+        return $false
+    }
+}
+
+function Test-CloudflareApiToken([string]$ApiToken, [string]$AccountId) {
+    $tokenValue = $ApiToken.Trim()
+    if ($tokenValue.StartsWith('Bearer ')) { $tokenValue = $tokenValue.Substring(7).Trim() }
+
+    if (Test-CloudflareTokenVerify 'https://api.cloudflare.com/client/v4/user/tokens/verify' $tokenValue 'user-owned') { return }
+
+    if (-not [string]::IsNullOrWhiteSpace($AccountId)) {
+        $encodedAccountId = [Uri]::EscapeDataString($AccountId.Trim())
+        if (Test-CloudflareTokenVerify "https://api.cloudflare.com/client/v4/accounts/$encodedAccountId/tokens/verify" $tokenValue 'account-owned') { return }
+    }
+
+    Write-Host ""
+    Write-Host "Что проверить:" -ForegroundColor Yellow
+    Write-Host "1. Использовать Cloudflare API Token, а НЕ Global API Key."
+    Write-Host "2. Token status = Active, срок действия не истёк, token не revoked."
+    Write-Host "3. Вставить только сам token, без `Bearer`, кавычек, пробелов."
+    Write-Host "4. Permissions: Workers Scripts → Edit; Account Settings → Read; User Details → Read."
+    Write-Host "5. Account-scoped token требует правильный Cloudflare Account ID."
+    Write-Host "6. `code: 9109 Invalid access token` обычно означает неверный/неактивный token, а не ошибку Worker."
+    Write-Host "Создать новый token: Cloudflare → My Profile → API Tokens → Create Token → Edit Cloudflare Workers."
+    throw "Cloudflare API token invalid / inactive / wrong type. Значение token не печатается."
 }
 
 function Invoke-Native([scriptblock]$Command, [string]$ErrorMessage) {
@@ -264,16 +330,18 @@ Push-Location $WorkerDirectory
 try {
     Write-Step "Ввод Cloudflare доступа"
     $cloudflareTokenSecure = Read-SecretValue "Cloudflare API token (hidden; not printed)"
-    $cloudflareTokenPlain = ConvertFrom-SecureStringPlain $cloudflareTokenSecure
+    $cloudflareTokenPlain = (ConvertFrom-SecureStringPlain $cloudflareTokenSecure).Trim().Trim('"').Trim("'").Trim()
     $cloudflareTokenSecure.Dispose()
+    if ($cloudflareTokenPlain.StartsWith('Bearer ')) { $cloudflareTokenPlain = $cloudflareTokenPlain.Substring(7).Trim() }
     $env:CLOUDFLARE_API_TOKEN = $cloudflareTokenPlain
 
     $cloudflareAccountSecure = Read-SecretValue "Cloudflare Account ID (hidden; not printed)"
-    $cloudflareAccountId = ConvertFrom-SecureStringPlain $cloudflareAccountSecure
+    $cloudflareAccountId = (ConvertFrom-SecureStringPlain $cloudflareAccountSecure).Trim().Trim('"').Trim("'").Trim()
     $cloudflareAccountSecure.Dispose()
     $env:CLOUDFLARE_ACCOUNT_ID = $cloudflareAccountId
 
     Write-Step "Cloudflare auth check"
+    Test-CloudflareApiToken $cloudflareTokenPlain $cloudflareAccountId
     Invoke-Wrangler @('whoami') "Cloudflare auth check failed"
 
     $existingSecrets = @(Get-WranglerSecretNames)
