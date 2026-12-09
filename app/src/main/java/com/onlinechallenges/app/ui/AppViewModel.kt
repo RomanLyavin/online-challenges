@@ -67,8 +67,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
-import java.util.Locale
-import kotlin.math.roundToInt
 
 sealed interface Screen {
     data object Auth : Screen
@@ -121,6 +119,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
     )
     val draft = MutableStateFlow<CheckInDraft?>(null)
+    private val draftCache = mutableMapOf<String, CheckInDraft>()
     val avatarDraft = MutableStateFlow<String?>(null)
     val uiMessage = MutableStateFlow<String?>(null)
     val reactions = MutableStateFlow(ReactionSummary())
@@ -191,7 +190,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun back() {
         if (screenStack.size <= 1) return
         val removed = screenStack.removeAt(screenStack.lastIndex)
-        if (removed is Screen.CheckInScreen) draft.value = null
+        if (removed is Screen.CheckInScreen) {
+            draft.value = null
+            draftCache.keys.removeAll { it.startsWith("${removed.challengeId}|") }
+        }
     }
 
     fun selectTab(screen: Screen) {
@@ -660,6 +662,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             passwordResetRequested.value = false
             withContext(Dispatchers.Main) {
                 draft.value = null
+                draftCache.clear()
                 screenStack.clear()
                 screenStack += Screen.Auth
                 authBusy.value = false
@@ -1096,15 +1099,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         val requested = Dates.clamp(parseDate(date), challenge.start, minOf(challenge.end, today))
         val existing = state.checkIn(challengeId, profile.code, requested.toString())
+        draftCache.keys.removeAll { it.startsWith("$challengeId|") }
         draft.value = CheckInDraft(
             challengeId = challengeId,
             date = requested.toString(),
-            values = challenge.goals.associate { goal ->
-                goal.id to (existing?.resultFor(goal.id)?.actual?.let(::formatInput) ?: "")
-            },
-            attachments = challenge.goals.associate { goal ->
-                goal.id to (existing?.resultFor(goal.id)?.attachments ?: emptyList())
-            },
+            values = draftValuesFor(challenge.goals, existing),
+            attachments = draftAttachmentsFor(challenge.goals, existing),
             note = existing?.note ?: "",
             existing = existing != null
         )
@@ -1124,25 +1124,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             back()
             return
         }
-        val state = repository.snapshot()
-        val profile = state.currentProfile() ?: return
-        val existing = state.checkIn(current.challengeId, profile.code, requested.toString())
-        draft.value = current.copy(
-            date = requested.toString(),
-            values = challenge.goals.associate { goal ->
-                goal.id to (existing?.resultFor(goal.id)?.actual?.let(::formatInput) ?: "")
-            },
-            attachments = challenge.goals.associate { goal ->
-                goal.id to (existing?.resultFor(goal.id)?.attachments ?: emptyList())
-            },
-            note = existing?.note ?: "",
-            existing = existing != null
-        )
+        val targetDate = requested.toString()
+        if (targetDate == current.date) return
+
+        // Запоминаем несохранённый ввод, чтобы вернуться к нему при повторном
+        // выборе этой даты, и не терять значения при переключении дней.
+        draftCache[draftKey(current.challengeId, current.date)] = current
+
+        val cached = draftCache[draftKey(current.challengeId, targetDate)]
+        if (cached != null) {
+            draft.value = cached
+        } else {
+            val state = repository.snapshot()
+            val profile = state.currentProfile() ?: return
+            val existing = state.checkIn(current.challengeId, profile.code, targetDate)
+            draft.value = current.movedTo(targetDate, challenge.goals, existing)
+        }
+
         val screen = screenStack.lastOrNull()
         if (screen is Screen.CheckInScreen) {
-            screenStack[screenStack.lastIndex] = Screen.CheckInScreen(current.challengeId, requested.toString())
+            screenStack[screenStack.lastIndex] = Screen.CheckInScreen(current.challengeId, targetDate)
         }
     }
+
+    private fun draftKey(challengeId: String, date: String): String = "$challengeId|$date"
 
     fun setDraftValue(goalId: String, value: String) {
         val current = draft.value ?: return
@@ -1181,7 +1186,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 val latest = draft.value ?: return@launch
-                if (latest.challengeId != current.challengeId || latest.date != current.date) return@launch
+                // Файл мог обрабатываться, пока пользователь переключил дату:
+                // прикладываем его к текущему черновику того же челленджа.
+                if (latest.challengeId != current.challengeId) return@launch
                 val list = latest.attachments[goalId].orEmpty() + attachment
                 draft.value = latest.copy(attachments = latest.attachments + (goalId to list))
             } catch (error: MediaException) {
@@ -1265,9 +1272,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             data.withCheckIn(checkIn).copy(confirmations = confirmations)
         }
         Awards.awardFinishedChallenges(repository)
-        draft.value = null
-        back()
-        uiMessage.value = if (existing == null) "Отметка сохранена" else "Отметка обновлена"
+        // Не закрываем экран: пользователь может сразу выбрать другую дату
+        // и сохранить ещё одну отметку, не возвращаясь в челлендж.
+        val actualByGoal = results.associateBy { it.goalId }
+        val savedDraft = current.copy(
+            values = challenge.goals.associate { goal ->
+                goal.id to draftInputValue(actualByGoal[goal.id]?.actual)
+            },
+            existing = true
+        )
+        draft.value = savedDraft
+        draftCache[draftKey(challenge.id, current.date)] = savedDraft
+        uiMessage.value = if (existing == null) {
+            "Отметка сохранена. Можно выбрать другую дату и продолжить."
+        } else {
+            "Отметка обновлена. Можно продолжить."
+        }
         autoSyncIfEnabled()
         return null
     }
@@ -1714,10 +1734,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!remote.isNullOrBlank()) return config.value.pagesUrl + remote
         return null
     }
-
-    fun formatInput(value: Double): String =
-        if (value % 1.0 == 0.0) value.roundToInt().toString()
-        else String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
 
     private fun parseNumber(value: String): Double? =
         value.trim().replace(',', '.').toDoubleOrNull()

@@ -35,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,6 +129,8 @@ fun CheckInScreen(vm: AppViewModel) {
         return
     }
     val current = draft!!
+    // Ошибка ввода относится к конкретной дате — при её смене сбрасываем.
+    LaunchedEffect(current.date) { error = null }
     val challenge = data.challenge(current.challengeId)
     val profile = data.currentProfile()
     if (challenge == null || profile == null) {
@@ -298,18 +301,19 @@ fun CheckInScreen(vm: AppViewModel) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Surface(
-                            color = if (complete) stateColor(PeriodState.COMPLETE).copy(alpha = 0.14f)
-                            else stateColor(PeriodState.PENDING).copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                if (complete) "+1" else "0",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (complete) stateColor(PeriodState.COMPLETE) else stateColor(PeriodState.PENDING),
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
+                        if (complete) {
+                            Surface(
+                                color = stateColor(PeriodState.COMPLETE).copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    "+1",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = stateColor(PeriodState.COMPLETE),
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(10.dp))
@@ -440,14 +444,16 @@ fun CheckInScreen(vm: AppViewModel) {
                     .height(52.dp),
                 shape = MaterialTheme.shapes.small
             ) { Text(if (current.existing) "Обновить отметку" else "Сохранить отметку") }
-            if (current.existing) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Отметку можно изменить до конца челленджа.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                if (current.existing) {
+                    "Экран останется открытым: можно изменить эту отметку или выбрать другую дату."
+                } else {
+                    "После сохранения экран не закроется — можно сразу выбрать другую дату и продолжить."
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
