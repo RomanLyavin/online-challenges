@@ -1,9 +1,12 @@
 package com.onlinechallenges.app.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -39,7 +42,11 @@ class SyncManager(
             // после этого момента, будет загружено следующей синхронизацией.
             val startedAt = isoNow()
             try {
-                val summary = doSync(config)
+                val summary = try {
+                    withTimeout(SYNC_TIMEOUT_MS) { doSync(config) }
+                } catch (_: TimeoutCancellationException) {
+                    throw GitHubException(SYNC_TIMEOUT_MESSAGE)
+                }
                 val warningText = if (summary.warnings.isEmpty()) "" else
                     " · предупреждений: ${summary.warnings.size}"
                 prefs.setLastResult(
@@ -68,7 +75,7 @@ class SyncManager(
         val client: RemoteStorage = remoteStorageFor(config)
         val cache = mutableMapOf<String, RemoteFile?>()
 
-        val indexFile = runCatching { client.getFile(PATH_SYNC_INDEX) }.getOrNull()
+        val indexFile = runCatchingCancellable { client.getFile(PATH_SYNC_INDEX) }.getOrNull()
         val index = indexFile?.text?.let { SyncIndex.fromJson(it) }
         val remoteCatalog = readFile(client, PATH_CATALOG, cache)
         val remoteStandings = readFile(client, PATH_STANDINGS, cache)
@@ -255,7 +262,7 @@ class SyncManager(
         pushPrivateBundles(client, afterUploads, remotePrivate, warnings)
         // Удалённые челленджи не должны оставаться в зашифрованных файлах.
         for (id in finalDeletedIds) {
-            runCatching { client.deleteFile(privateBundlePath(id), "Delete private challenge") }
+            runCatchingCancellable { client.deleteFile(privateBundlePath(id), "Delete private challenge") }
         }
 
         val previousStandings = remoteStandings?.text?.let {
@@ -509,7 +516,7 @@ class SyncManager(
             val text = bundle.toJson().toString()
             if (known?.decryptedText == text) continue
             val encrypted = CryptoBox.encryptText(text, key)
-            runCatching {
+            runCatchingCancellable {
                 client.putFile(
                     privateBundlePath(challenge.id),
                     encrypted,
@@ -539,7 +546,7 @@ class SyncManager(
             }
             val ext = file.extension.ifBlank { "jpg" }
             val path = "avatars/${sanitize(profile.code)}_${System.currentTimeMillis()}.$ext"
-            runCatching {
+            runCatchingCancellable {
                 client.putFile(path, file.readBytes(), "Add avatar for ${profile.code}")
                 updates[profile.code] = path
             }.onFailure {
@@ -572,7 +579,7 @@ class SyncManager(
             }
             val ext = file.extension.ifBlank { "jpg" }
             val path = "catalog/icons/${sanitize(activity.id)}_${System.currentTimeMillis()}.$ext"
-            runCatching {
+            runCatchingCancellable {
                 client.putFile(path, file.readBytes(), "Update activity icon: ${activity.name}")
                 updates[activity.id] = path
             }.onFailure {
@@ -622,11 +629,13 @@ class SyncManager(
                             "Add proof for ${challengeNames[checkIn.challengeId] ?: checkIn.challengeId}"
                         )
                         basePath
+                    } catch (error: CancellationException) {
+                        throw error
                     } catch (error: Exception) {
                         // Если файл уже существует без известного sha — пробуем уникальное имя.
                         val alternative = basePath.substringBeforeLast('.') + "_" +
                             UUID.randomUUID().toString().take(8) + "." + basePath.substringAfterLast('.', "jpg")
-                        runCatching {
+                        runCatchingCancellable {
                             client.putFile(
                                 alternative,
                                 local.readBytes(),
@@ -687,7 +696,7 @@ class SyncManager(
                             continue
                         }
                         val path = privateMediaPath(challenge.id, attachment.id)
-                        runCatching {
+                        runCatchingCancellable {
                             client.putFile(
                                 path,
                                 CryptoBox.encryptBytes(local.readBytes(), key),
@@ -955,10 +964,21 @@ class SyncManager(
         return map.values.toList()
     }
 
+    private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            Result.failure(error)
+        }
+
     private fun sanitize(value: String): String =
         value.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120).ifBlank { "item" }
 
     companion object {
+        const val SYNC_TIMEOUT_MS = 60_000L
+        const val SYNC_TIMEOUT_MESSAGE = "Синхронизация не завершилась за 60 секунд. Повторите позже."
         const val PATH_CATALOG = "data/catalog.json"
         const val PATH_CHALLENGES = "data/challenges.json"
         const val PATH_PROFILES = "data/profiles.json"

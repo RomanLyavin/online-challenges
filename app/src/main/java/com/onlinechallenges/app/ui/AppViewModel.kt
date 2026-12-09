@@ -1445,6 +1445,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     message = error.message ?: "Не удалось подключиться",
                     error = true
                 )
+            } finally {
+                syncState.value = syncState.value.copy(running = false)
             }
         }
     }
@@ -1487,6 +1489,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     error = true,
                     lastSync = syncState.value.lastSync
                 )
+            } finally {
+                syncState.value = syncState.value.copy(running = false)
             }
         }
     }

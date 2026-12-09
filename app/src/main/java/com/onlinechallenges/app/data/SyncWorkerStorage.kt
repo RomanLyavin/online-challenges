@@ -1,7 +1,9 @@
 package com.onlinechallenges.app.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,11 +25,13 @@ class SyncWorkerStorage(private val config: GitHubConfig) : RemoteStorage {
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .writeTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
         .build()
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     private val maxRetries = 2
+    private val maxRetryDelayMs = 5_000L
 
     override suspend fun getFile(path: String): RemoteFile? = withContext(Dispatchers.IO) {
         try {
@@ -172,15 +176,17 @@ class SyncWorkerStorage(private val config: GitHubConfig) : RemoteStorage {
     override fun rawUrl(path: String): String? =
         "https://raw.githubusercontent.com/${config.owner}/${config.repo}/${config.branch}/${path.trimStart('/')}"
 
-    private fun readRawFallback(path: String): ByteArray? {
+    private suspend fun readRawFallback(path: String): ByteArray? {
         val raw = rawUrl(path) ?: return null
         return try {
-            val response = client.newCall(Request.Builder().url(raw).get().build()).execute()
+            val response = executeOnce(Request.Builder().url(raw).get().build())
             response.use {
-                if (it.code == 404) return null
+                if (it.code == HttpCodes.NOT_FOUND) return null
                 if (!it.isSuccessful) return null
                 it.body?.bytes()
             }
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: Exception) {
             null
         }
@@ -227,17 +233,37 @@ class SyncWorkerStorage(private val config: GitHubConfig) : RemoteStorage {
     private suspend fun execute(request: Request): okhttp3.Response {
         var attempt = 0
         while (true) {
-            val response = client.newCall(request.newBuilder().build()).execute()
+            val response = executeOnce(request.newBuilder().build())
             if (isRetryable(response.code) && attempt < maxRetries) {
                 val retryAfter = response.header("Retry-After")
                 response.close()
-                delay(if (retryAfter != null) retryAfter.toLongOrNull() ?: 1L else 1L)
+                val requestedDelayMs = if (retryAfter != null) retryAfter.toLongOrNull() ?: 1L else 1L
+                delay(requestedDelayMs.coerceIn(0L, maxRetryDelayMs))
                 attempt++
-                return execute(request)
+                continue
             }
             return response
         }
     }
+
+    private suspend fun executeOnce(request: Request): okhttp3.Response =
+        suspendCancellableCoroutine { continuation ->
+            val call = client.newCall(request)
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWith(Result.failure(e))
+                }
+
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    if (continuation.isActive) {
+                        continuation.resumeWith(Result.success(response))
+                    } else {
+                        response.close()
+                    }
+                }
+            })
+            continuation.invokeOnCancellation { call.cancel() }
+        }
 
     private fun isRetryable(code: Int): Boolean = code == 429 || code in 500..599
 
