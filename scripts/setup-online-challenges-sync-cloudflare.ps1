@@ -135,16 +135,30 @@ function Invoke-Native([scriptblock]$Command, [string]$ErrorMessage) {
 
 function Invoke-Wrangler([string[]]$Arguments, [string]$ErrorMessage) {
     # Вывод `wrangler secret put/list`, ошибок и логов не должен содержать значения секретов.
-    & npx wrangler @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "$ErrorMessage (код $LASTEXITCODE). Значения секретов не выводились." }
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & npx wrangler @Arguments
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($exitCode -ne 0) { throw "$ErrorMessage (код $exitCode). Значения секретов не выводились." }
 }
 
 function Put-CloudflareSecret([string]$Name, [string]$PlainValue) {
     if ([string]::IsNullOrWhiteSpace($PlainValue)) { throw "Секрет $Name пустой." }
 
     # `wrangler secret put NAME` читает значение из stdin; значение не попадает в аргументы команды.
-    $output = $PlainValue | & npx wrangler secret put $Name 2>&1
-    if ($LASTEXITCODE -ne 0) {
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = $PlainValue | & npx wrangler secret put $Name
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($exitCode -ne 0) {
         # Не печатаем `$output`, чтобы случайно не раскрыть значение.
         throw "Не удалось задать secret `$Name`. Ошибка Wrangler не печатается, чтобы не раскрыть секрет. Проверьте доступ Cloudflare и повторите."
     }
@@ -152,8 +166,15 @@ function Put-CloudflareSecret([string]$Name, [string]$PlainValue) {
 }
 
 function Get-WranglerSecretNames {
-    $output = & npx wrangler secret list 2>&1
-    if ($LASTEXITCODE -ne 0) {
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & npx wrangler secret list
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($exitCode -ne 0) {
         throw "Не удалось получить список secrets. Ошибка Wrangler не печатается. Проверьте Cloudflare API token / Account ID."
     }
 
@@ -304,10 +325,16 @@ $wranglerTomlPath = Join-Path $WorkerDirectory 'wrangler.toml'
 if (-not (Test-Path -LiteralPath $wranglerTomlPath -PathType Leaf)) { throw "Не найден worker/sync/wrangler.toml." }
 
 $wranglerAvailable = $false
+$previousErrorActionPreference = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
 try {
-    $null = & npx wrangler --version 2>&1
+    $null = & npx wrangler --version
     $wranglerAvailable = ($LASTEXITCODE -eq 0)
-} catch { $wranglerAvailable = $false }
+} catch {
+    $wranglerAvailable = $false
+} finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+}
 
 if (-not $wranglerAvailable) {
     Write-Host "Wrangler не установлен локально." -ForegroundColor Yellow

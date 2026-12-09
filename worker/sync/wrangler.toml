@@ -2,6 +2,8 @@ name = "online-challenges-sync"
 main = "index.js"
 compatibility_date = "2026-12-09"
 
+workers_dev = true
+
 [vars]
 GITHUB_OWNER = "RomanLyavin"
 GITHUB_REPO = "online-challenges"
@@ -17,5 +19,3 @@ simple = { limit = 600, period = 60 }
 name = "SYNC_DELETE_LIMITER"
 namespace_id = "2002"
 simple = { limit = 10, period = 60 }
-
-workers_dev = true
