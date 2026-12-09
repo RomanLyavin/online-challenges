@@ -133,7 +133,7 @@ fun HomeScreen(vm: AppViewModel) {
                             onClick = { vm.selectTab(Screen.ProfileScreen) }
                         )
                     }
-                    if (config.token.isBlank()) {
+                    if (!config.isConfigured) {
                         Spacer(Modifier.height(14.dp))
                         Button(
                             onClick = { vm.openSettings() },

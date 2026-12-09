@@ -1,0 +1,5 @@
+# Значения для `wrangler secret put`, не коммитить.
+# SYNC_KEY=<случайная строка не короче 32 символов>
+# GITHUB_APP_ID=<id приложения>
+# GITHUB_PRIVATE_KEY=<PKCS8 PEM, можно в одну строку с \n>
+# GITHUB_INSTALLATION_ID=<id установки приложения>

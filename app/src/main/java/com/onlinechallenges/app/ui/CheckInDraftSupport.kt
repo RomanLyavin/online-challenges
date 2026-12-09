@@ -52,6 +52,7 @@ internal fun CheckInDraft.movedTo(
             values = draftValuesFor(goals, existing),
             attachments = draftAttachmentsFor(goals, existing),
             note = existing.note,
+            deletedAttachmentIds = existing.deletedAttachmentIds,
             existing = true
         )
     }

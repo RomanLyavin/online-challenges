@@ -9,7 +9,7 @@ Android-приложение и публичный сайт для челлен�
 места.
 
 - Сайт: <https://romanlyavin.github.io/online-challenges/>
-- APK: [OnlineChallenges-1.6.8.apk](OnlineChallenges-1.6.8.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
+- APK: [OnlineChallenges-1.6.9.apk](OnlineChallenges-1.6.8.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
 - Пакет: `com.onlinechallenges.app`
 - Минимальная версия Android: 8.0 (API 26), целевая — API 35
 
@@ -281,6 +281,25 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 
 Готовый APK: `app\build\outputs\apk\release\app-release.apk`.
 
+## Изменения 1.6.9
+
+- Синхронизация Android: запись и чтение данных идут через Cloudflare Worker
+  (`worker/sync`), а Worker обращается к GitHub через GitHub App installation
+  token. В APK больше не вшивается персональный GitHub token.
+- Для самодостаточных форков можно указать собственный Worker URL/key в
+  настройках синхронизации; при недоступности Worker публичные данные читаются
+  из raw GitHub (только просмотр).
+- Android: отметка не закрывается после сохранения, можно менять дату и
+  возвращаться к черновику; поле «0» больше не подставляется автоматически;
+  подтверждения отзываются при замене доказательства; удаление вложения не
+  «воскрешает» его после синхронизации.
+- Сайт: имя участника берётся только из `display_name` (без fallback на email);
+  регистрация идёт через `supabase.auth.signUp` с подтверждением по почте;
+  публичный список участников/реакций не запрашивает `user_id`.
+- Bug-report Worker: CORS ограничен сайтом проекта/localhost, добавлен rate
+  limit и опциональный `X-App-Key`.
+- Удалён устаревший Supabase edge function `web-signup`.
+
 ## Изменения 1.6.8
 
 - Android и сайт: кнопка «поделиться багом» открывает форму со скриншотами и
@@ -490,6 +509,28 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 - Повторный ввод кода приглашения больше не перезаписывает данные челленджа.
 - Организатор может изменить дату окончания и удалить челлендж.
 - Удалённые челленджи и их отметки не возвращаются при синхронизации.
+
+## Проверка APK 1.6.9
+
+- Имя файла: `OnlineChallenges-1.6.9.apk`
+- Пакет: `com.onlinechallenges.app`
+- Версия: `1.6.9 (22)`
+- Размер: 10 711 288 байт
+- SHA-256: `D238D890FEE5DB483423447CE1A9E3DBFA332BAFF55D329ECA3E2F5E43657E2E`
+- Сертификат подписи: совпадает с релизом 1.2.0 и новее (SHA-256 сертификата:
+  `9fc6a9cf0ca53fbb668b21f6986ebec27c929a29975903d8169308aa08aee2d8`)
+
+Проверка:
+
+```powershell
+$apk = "E:\Ai\OpenCode\Online-Challenges\online-challenges\OnlineChallenges-1.6.9.apk"
+& "E:\Ai\OpenCode_APK\.tools\android-sdk\build-tools\35.0.0\apksigner.bat" verify --verbose --print-certs $apk
+& "E:\Ai\OpenCode_APK\.tools\android-sdk\build-tools\35.0.0\aapt2.exe" dump badging $apk | Select-String "^package:|^application-label|versionCode|versionName"
+(Get-FileHash -Algorithm SHA256 -LiteralPath $apk).Hash
+```
+
+Ожидаемый результат: `Verifies`, `versionName='1.6.9'`, `versionCode='22'`,
+сертификат тот же, SHA-256 совпадает со значением выше.
 
 ## Проверка APK 1.6.8
 

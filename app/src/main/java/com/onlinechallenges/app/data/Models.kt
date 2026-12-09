@@ -595,6 +595,7 @@ data class CheckIn(
     val date: String,
     val results: List<GoalResult>,
     val note: String = "",
+    val deletedAttachmentIds: List<String> = emptyList(),
     val createdAt: String = isoNow(),
     val updatedAt: String = isoNow(),
     val isDemo: Boolean = false
@@ -610,6 +611,7 @@ data class CheckIn(
         .put("date", date)
         .put("results", JSONArray(results.map { it.toJson() }))
         .put("note", note)
+        .put("deletedAttachmentIds", JSONArray(deletedAttachmentIds))
         .put("createdAt", createdAt)
         .put("updatedAt", updatedAt)
         .put("isDemo", isDemo)
@@ -621,6 +623,7 @@ data class CheckIn(
         .put("date", date)
         .put("results", JSONArray(results.map { it.toSyncJson() }))
         .put("note", note)
+        .put("deletedAttachmentIds", JSONArray(deletedAttachmentIds))
         .put("createdAt", createdAt)
         .put("updatedAt", updatedAt)
 
@@ -632,6 +635,7 @@ data class CheckIn(
             date = json.getString("date"),
             results = json.optJSONArray("results").toList { GoalResult.fromJson(it) },
             note = json.optString("note", ""),
+            deletedAttachmentIds = json.optJSONArray("deletedAttachmentIds").toStringList().distinct(),
             createdAt = json.optString("createdAt", isoNow()),
             updatedAt = json.optString("updatedAt", isoNow()),
             isDemo = json.optBoolean("isDemo", false)

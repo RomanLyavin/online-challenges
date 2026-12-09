@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { checkInDeadline, isCheckInOpen, loadStandings, recentCheckIns } from './lib/data.js'
-import { isSupabaseConfigured, supabase, authMessage, webSignUp } from './lib/supabase.js'
+import { isSupabaseConfigured, supabase, authMessage, siteUrl } from './lib/supabase.js'
 import {
   isValidEmail,
   isValidPassword,
@@ -13,7 +13,7 @@ import BugReportDialog from './BugReportDialog.jsx'
 import { BUG_REPORT_TEXTS as BUG_REPORT_TEXT } from './lib/bugReportTexts.js'
 import donateImage from './assets/donate.jpg'
 
-const APP_VERSION = '1.6.8'
+const APP_VERSION = '1.6.9'
 const SUPPORT_URL = 'https://t.tb.ru/pm_short/AOdA22MAdsS'
 const TABS = [
   { id: 'home', label: 'Главная', icon: '🏠' },
@@ -98,12 +98,12 @@ function App() {
   const refreshReactions = useCallback(async () => {
     if (!ids.length) return
     try {
-      setSummary(await loadReactions(supabase, ids))
+      setSummary(await loadReactions(supabase, ids, session?.user?.id || null))
     } catch (err) {
       const text = err?.message || ''
       if (!/schema cache|relation .* does not exist/i.test(text)) setMessage(authMessage(err))
     }
-  }, [ids.join('|')])
+  }, [ids.join('|'), session?.user?.id])
 
   const refreshParticipation = useCallback(async () => {
     if (!supabase) {
@@ -111,7 +111,7 @@ function App() {
       return
     }
     try {
-      setParticipation(await loadParticipation(supabase))
+      setParticipation(await loadParticipation(supabase, { includeUserId: !!session?.user?.id }))
       setParticipationTableMissing(false)
     } catch (err) {
       const text = err?.message || ''
@@ -121,7 +121,7 @@ function App() {
         setMessage(authMessage(err))
       }
     }
-  }, [])
+  }, [session?.user?.id])
 
   useEffect(() => {
     refreshReactions()
@@ -162,12 +162,22 @@ function App() {
     if (form.password !== form.confirm) return setError('Пароли не совпадают')
     if (!supabase) return setError('Личный кабинет не настроен на этом сайте')
     await run(async () => {
-      await webSignUp(email, form.password, profileDraft.name || email.split('@')[0])
-      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password: form.password })
-      if (signInError) throw signInError
-      setForm({ email, password: '', confirm: '' })
-      setMessage('Аккаунт создан. Вы вошли в личный кабинет.')
-      navigate('account')
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password: form.password,
+        options: {
+          emailRedirectTo: siteUrl(),
+          data: { display_name: (profileDraft.name || '').trim().slice(0, 120) }
+        }
+      })
+      if (error) throw error
+      setForm((current) => ({ ...current, password: '', confirm: '' }))
+      if (data?.session) {
+        setMessage('Аккаунт создан. Вы вошли в личный кабинет.')
+        navigate('account')
+      } else {
+        setMessage('Проверьте почту и подтвердите регистрацию по ссылке из письма.')
+      }
     })
   }
 
@@ -263,7 +273,7 @@ function App() {
       return
     }
     await run(async () => {
-      const name = participantName(session.user) || normalizeEmail(session.user.email || '')
+      const name = participantName(session.user)
       await joinChallenge(supabase, session.user.id, name, challengeId)
       await refreshParticipation()
       setMessage('Вы присоединились к челленджу')

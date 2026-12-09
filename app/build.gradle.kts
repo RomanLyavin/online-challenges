@@ -1,4 +1,3 @@
-import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -18,14 +17,11 @@ val localPropertiesFile = rootProject.file("local.properties")
 if (localPropertiesFile.exists()) {
     localPropertiesFile.inputStream().use { localProperties.load(it) }
 }
-// Токен маскируется, чтобы GitHub не отозвал его автоматическим сканированием
-// секретов в публичном APK. Это не защита: токен по-прежнему извлекаем.
-val embeddedGitHubToken = localProperties.getProperty("github.token", "")
-val embeddedGitHubTokenB64 = run {
-    val bytes = embeddedGitHubToken.toByteArray(Charsets.UTF_8)
-    val masked = ByteArray(bytes.size) { index -> (bytes[index].toInt() xor 0x5A).toByte() }
-    Base64.getEncoder().encodeToString(masked)
-}
+// Секреты синхронизации хранятся в local.properties (не в репозитории):
+// github.token больше не встраивается в APK. Записи и чтения идут через
+// Cloudflare Worker (X-Sync-Key), Worker через GitHub App.
+val syncWorkerUrl = localProperties.getProperty("sync.worker.url", "").trim()
+val syncWorkerKey = localProperties.getProperty("sync.worker.key", "").trim()
 val supabaseUrl = localProperties.getProperty("SUPABASE_URL", "").trim()
 val supabasePublishableKey = localProperties.getProperty("SUPABASE_PUBLISHABLE_KEY", "").trim()
     .ifBlank { localProperties.getProperty("SUPABASE_ANON_KEY", "").trim() }
@@ -38,9 +34,10 @@ android {
         applicationId = "com.onlinechallenges.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "1.6.8"
-        buildConfigField("String", "GITHUB_TOKEN_B64", "\"$embeddedGitHubTokenB64\"")
+        versionCode = 22
+        versionName = "1.6.9"
+        buildConfigField("String", "SYNC_WORKER_URL", "\"$syncWorkerUrl\"")
+        buildConfigField("String", "SYNC_WORKER_KEY", "\"$syncWorkerKey\"")
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$supabasePublishableKey\"")
         resourceConfigurations += listOf("ru")

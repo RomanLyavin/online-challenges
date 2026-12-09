@@ -1,41 +1,13 @@
 import { HttpError, safeFileName } from './validation.js';
+import {
+  appJwt,
+  bytesToBase64,
+  bytesToBase64Url,
+  installationToken,
+  privateKeyDer
+} from '../shared/github-app.js';
 
-function bytesToBase64(bytes) {
-  const chunkSize = 0x8000;
-  let binary = '';
-  for (let index = 0; index < bytes.length; index += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize));
-  }
-  return btoa(binary);
-}
-
-// JWT signature is raw bytes: TextEncoder-based encoding turns it into "12,34,...".
-function bytesToBase64Url(bytes) {
-  return bytesToBase64(bytes)
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-}
-
-function base64UrlEncode(input) {
-  return bytesToBase64Url(new TextEncoder().encode(input));
-}
-
-function privateKeyDer(env) {
-  let pem = String(env.GITHUB_PRIVATE_KEY || '').replace(/\\n/g, '\n').trim();
-  if ((pem.startsWith('"') && pem.endsWith('"')) || (pem.startsWith("'") && pem.endsWith("'"))) {
-    pem = pem.slice(1, -1).trim();
-  }
-  if (!pem.includes('BEGIN PRIVATE KEY')) {
-    throw new HttpError(500, 'GITHUB_PRIVATE_KEY must be an unencrypted PKCS8 PEM');
-  }
-  const base64 = pem
-    .replace(/-----BEGIN PRIVATE KEY-----/g, '')
-    .replace(/-----END PRIVATE KEY-----/g, '')
-    .replace(/\s/g, '');
-  const binary = atob(base64);
-  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
-}
+export { appJwt, installationToken };
 
 export async function publicKeyFingerprintBase64(env) {
   const key = await crypto.subtle.importKey(
@@ -106,38 +78,6 @@ function derInteger(bytes) {
   return derTlv(0x02, value);
 }
 
-function jwtIssuer(env) {
-  return String(env.GITHUB_CLIENT_ID || env.GITHUB_APP_ID || '').trim();
-}
-
-export async function appJwt(env, nowMs = Date.now()) {
-  const issuer = jwtIssuer(env);
-  if (!issuer) {
-    throw new HttpError(500, 'GITHUB_CLIENT_ID or GITHUB_APP_ID is not configured');
-  }
-  const key = await crypto.subtle.importKey(
-    'pkcs8',
-    privateKeyDer(env),
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const seconds = Math.floor(nowMs / 1000);
-  const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const payload = base64UrlEncode(JSON.stringify({
-    iat: seconds - 60,
-    exp: seconds + 600,
-    iss: issuer
-  }));
-  const unsigned = `${header}.${payload}`;
-  const signature = await crypto.subtle.sign(
-    'RSASSA-PKCS1-v1_5',
-    key,
-    new TextEncoder().encode(unsigned)
-  );
-  return `${unsigned}.${bytesToBase64Url(new Uint8Array(signature))}`;
-}
-
 async function github(path, token, init = {}, allowNotFound = false) {
   const headers = new Headers(init.headers || {});
   headers.set('Accept', 'application/vnd.github+json');
@@ -159,24 +99,6 @@ async function github(path, token, init = {}, allowNotFound = false) {
     throw new HttpError(502, `GitHub API ${response.status} at ${path}${hint}: ${detail}`);
   }
   return response.json();
-}
-
-export async function installationToken(env) {
-  const jwt = await appJwt(env);
-  let id = String(env.GITHUB_INSTALLATION_ID || '').trim();
-  if (!id) {
-    const installations = await github('/app/installations', jwt);
-    if (!Array.isArray(installations) || installations.length !== 1) {
-      throw new HttpError(500, 'Set GITHUB_INSTALLATION_ID when several installations exist');
-    }
-    id = String(installations[0].id);
-  }
-  const data = await github(
-    `/app/installations/${encodeURIComponent(id)}/access_tokens`,
-    jwt,
-    { method: 'POST', body: {} }
-  );
-  return data.token;
 }
 
 function repository(env) {

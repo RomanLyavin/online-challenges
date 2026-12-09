@@ -26,10 +26,14 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +64,8 @@ fun SettingsScreen(vm: AppViewModel) {
     val syncState by vm.syncState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var autoSync by remember(config.autoSync) { mutableStateOf(config.autoSync) }
+    var workerUrl by remember { mutableStateOf(config.workerUrl) }
+    var workerKey by remember { mutableStateOf(config.workerKey) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmClearDemo by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
@@ -108,7 +114,7 @@ fun SettingsScreen(vm: AppViewModel) {
         Spacer(Modifier.height(4.dp))
         Text(
             "Общий каталог, челленджи и отметки синхронизируются автоматически. " +
-                "Настройки подключения уже встроены в приложение и не требуют ввода.",
+                "Запись и чтение идут через Cloudflare Worker, внутри APK не хранится токен GitHub.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -136,12 +142,30 @@ fun SettingsScreen(vm: AppViewModel) {
                     Spacer(Modifier.height(8.dp))
                 }
                 Button(
-                    onClick = { error = vm.saveSyncSettings(autoSync) },
+                    onClick = { error = vm.saveSyncSettings(autoSync, workerUrl, workerKey) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp),
                     shape = MaterialTheme.shapes.small
                 ) { Text("Сохранить настройки") }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = workerUrl,
+                    onValueChange = { workerUrl = it },
+                    label = { Text("Worker URL") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = workerKey,
+                    onValueChange = { workerKey = it },
+                    label = { Text("Worker key") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation()
+                )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(

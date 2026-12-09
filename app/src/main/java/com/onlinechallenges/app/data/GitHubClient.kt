@@ -33,11 +33,12 @@ internal fun retryDelayMs(attempt: Int, retryAfter: String? = null): Long {
 internal fun isMissingShaError(code: Int, sha: String?, responseBody: String): Boolean {
     if (code != 422 || !sha.isNullOrBlank()) return false
     val detail = runCatching { JSONObject(responseBody).optString("message") }.getOrDefault("")
-    return detail.contains("sha", ignoreCase = true) &&
-        detail.contains("supplied", ignoreCase = true)
+    // GitHub сообщает про отсутствие sha в update-запросах ("sha wasn't supplied").
+    val compact = detail.replace("\n", " ").lowercase()
+    return compact.contains("sha") && (compact.contains("supplied") || compact.contains("missing"))
 }
 
-class GitHubClient(private val config: GitHubConfig) {
+class GitHubClient(private val config: GitHubConfig) : RemoteStorage {
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
@@ -58,7 +59,7 @@ class GitHubClient(private val config: GitHubConfig) {
         }
     }
 
-    suspend fun testConnection(): String = withContext(Dispatchers.IO) {
+    override suspend fun testConnection(): String = withContext(Dispatchers.IO) {
         val request = request("repos/${config.owner}/${config.repo}")
         executeWithRetry { request }.use { response ->
             val body = response.body?.string().orEmpty()
@@ -81,12 +82,12 @@ class GitHubClient(private val config: GitHubConfig) {
         }
     }
 
-    suspend fun getFile(path: String): RemoteFile? {
+    override suspend fun getFile(path: String): RemoteFile? {
         val remote = getFileBytes(path) ?: return null
         return RemoteFile(String(remote.bytes, Charsets.UTF_8), remote.sha)
     }
 
-    suspend fun getFileBytes(path: String): RemoteBytes? = withContext(Dispatchers.IO) {
+    override suspend fun getFileBytes(path: String): RemoteBytes? = withContext(Dispatchers.IO) {
         val request = request("repos/${config.owner}/${config.repo}/contents/${encodePath(path)}?ref=${config.branch}")
         executeWithRetry { request }.use { response ->
             if (response.code == 404) return@withContext null
@@ -104,11 +105,11 @@ class GitHubClient(private val config: GitHubConfig) {
         }
     }
 
-    suspend fun putFile(
+    override suspend fun putFile(
         path: String,
         bytes: ByteArray,
         message: String,
-        sha: String? = null
+        sha: String?
     ): String = withContext(Dispatchers.IO) {
         try {
             putOnce(path, bytes, message, sha)
@@ -169,11 +170,11 @@ class GitHubClient(private val config: GitHubConfig) {
         }
     }
 
-    suspend fun putText(path: String, text: String, message: String, sha: String? = null): String =
+    suspend fun putText(path: String, text: String, message: String, sha: String?): String =
         putFile(path, text.toByteArray(Charsets.UTF_8), message, sha)
 
     /** Удаляет файл из репозитория. Если файла уже нет, возвращает false. */
-    suspend fun deleteFile(path: String, message: String): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun deleteFile(path: String, message: String): Boolean = withContext(Dispatchers.IO) {
         val sha = getFileSha(path) ?: return@withContext false
         val payload = JSONObject()
             .put("message", message)
@@ -196,7 +197,7 @@ class GitHubClient(private val config: GitHubConfig) {
         }
     }
 
-    fun rawUrl(path: String): String =
+    override fun rawUrl(path: String): String? =
         "https://raw.githubusercontent.com/${config.owner}/${config.repo}/${config.branch}/${path.trimStart('/')}"
 
     fun pageUrl(path: String): String = config.pagesUrl + path.trimStart('/')
@@ -229,3 +230,10 @@ class GitHubClient(private val config: GitHubConfig) {
         }
     }
 }
+
+/**
+ * Решает, через какой бекенд идёт синхронизация: Cloudflare Worker (основной
+ * путь, без GitHub token в APK) или прямой GitHub API (пользовательский токен).
+ */
+fun remoteStorageFor(config: GitHubConfig): RemoteStorage =
+    if (config.workerConfigured) SyncWorkerStorage(config) else GitHubClient(config)
