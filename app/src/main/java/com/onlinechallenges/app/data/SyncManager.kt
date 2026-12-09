@@ -1,5 +1,6 @@
 package com.onlinechallenges.app.data
 
+import com.onlinechallenges.app.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -34,10 +35,21 @@ class SyncManager(
 
     suspend fun sync(): SyncSummary = mutex.withLock {
         withContext(Dispatchers.IO) {
+            SyncDiagnosticLog.clear()
+            SyncDiagnosticLog.event(
+                "SYNC_START",
+                "version=${BuildConfig.VERSION_NAME} timeoutMs=$SYNC_TIMEOUT_MS"
+            )
             val config = prefs.load()
             if (!config.isConfigured) {
+                SyncDiagnosticLog.event("SYNC_ERROR", "Sync is not configured")
                 throw GitHubException("Синхронизация не настроена")
             }
+            SyncDiagnosticLog.event(
+                "SYNC_CONFIG",
+                "backend=${backendName(config)} workerConfigured=${config.workerConfigured} " +
+                    "directToken=${config.token.isNotBlank()} owner=${config.owner} repo=${config.repo} branch=${config.branch}"
+            )
             // Фиксируем начало цикла: всё, что опубликовано другими устройствами
             // после этого момента, будет загружено следующей синхронизацией.
             val startedAt = isoNow()
@@ -45,6 +57,7 @@ class SyncManager(
                 val summary = try {
                     withTimeout(SYNC_TIMEOUT_MS) { doSync(config) }
                 } catch (_: TimeoutCancellationException) {
+                    SyncDiagnosticLog.event("SYNC_TIMEOUT", "timeoutMs=$SYNC_TIMEOUT_MS")
                     throw GitHubException(SYNC_TIMEOUT_MESSAGE)
                 }
                 val warningText = if (summary.warnings.isEmpty()) "" else
@@ -55,13 +68,22 @@ class SyncManager(
                     true,
                     startedAt
                 )
+                SyncDiagnosticLog.event(
+                    "SYNC_SUCCESS",
+                    "challenges=${summary.challenges} checkIns=${summary.checkIns} uploadedMedia=${summary.uploadedMedia} " +
+                        "warnings=${summary.warnings.size}"
+                )
                 summary
             } catch (error: Exception) {
+                SyncDiagnosticLog.event("SYNC_ERROR", SyncDiagnosticLog.describe(error))
                 prefs.setLastFailure(error.message ?: "Ошибка синхронизации")
                 throw error
             }
         }
     }
+
+    private fun backendName(config: GitHubConfig): String =
+        if (config.workerConfigured) "SyncWorkerStorage/CloudflareWorker" else "GitHubClient/direct"
 
     private data class RemoteData(
         val challenges: List<Challenge>,
@@ -72,17 +94,25 @@ class SyncManager(
     )
 
     private suspend fun doSync(config: GitHubConfig): SyncSummary {
-        val client: RemoteStorage = remoteStorageFor(config)
+        val client: RemoteStorage = SyncDiagnosticRemoteStorage(remoteStorageFor(config), backendName(config))
         val cache = mutableMapOf<String, RemoteFile?>()
 
+        SyncDiagnosticLog.event("SYNC_STEP", "1 read sync index + catalog + standings")
         val indexFile = runCatchingCancellable { client.getFile(PATH_SYNC_INDEX) }.getOrNull()
         val index = indexFile?.text?.let { SyncIndex.fromJson(it) }
+        SyncDiagnosticLog.event(
+            "SYNC_INDEX",
+            "path=$PATH_SYNC_INDEX found=${indexFile != null} incremental=${index != null} " +
+                "remoteChars=${indexFile?.text?.length ?: 0}"
+        )
         val remoteCatalog = readFile(client, PATH_CATALOG, cache)
         val remoteStandings = readFile(client, PATH_STANDINGS, cache)
 
         val remote = if (index != null) {
+            SyncDiagnosticLog.event("SYNC_STEP", "2 load incremental buckets since=${prefs.lastSync().orEmpty()}")
             loadIncremental(client, index, prefs.lastSync(), cache)
         } else {
+            SyncDiagnosticLog.event("SYNC_STEP", "2 read legacy full-sync remote data")
             val remoteChallenges = readFile(client, PATH_CHALLENGES, cache)
             val remoteProfiles = readFile(client, PATH_PROFILES, cache)
             val remoteCheckIns = readFile(client, PATH_CHECKINS, cache)
@@ -200,6 +230,7 @@ class SyncManager(
             remoteConfirmationsList.filter { it.challengeId in publicIds }
         ) + privateConfirmations
 
+        SyncDiagnosticLog.event("SYNC_STEP", "3 merge local + remote data")
         val merged = Awards.apply(
             before.copy(
                 activities = mergeActivities(before.activities, remoteActivities),
@@ -210,6 +241,11 @@ class SyncManager(
                 deletedChallengeIds = deletedIds
             )
         )
+        SyncDiagnosticLog.event(
+            "MERGE_DONE",
+            "challenges=${merged.challenges.size} checkIns=${merged.checkIns.size} confirmations=${merged.confirmations.size} " +
+                "profiles=${merged.profiles.size} activities=${merged.activities.size}"
+        )
         repo.replace(merged)
 
         val privateIdsForProfiles = merged.challenges
@@ -218,14 +254,28 @@ class SyncManager(
             .toSet()
 
         val warnings = mutableListOf<String>()
+        SyncDiagnosticLog.event("SYNC_STEP", "4 upload avatars + proofs + icons + private media")
+        SyncDiagnosticLog.event("UPLOAD_AVATARS_START", "")
         uploadAvatars(repo, client, config, warnings)
+        SyncDiagnosticLog.event("UPLOAD_AVATARS_DONE", "warnings=${warnings.size}")
+        SyncDiagnosticLog.event("UPLOAD_PUBLIC_PROOFS_START", "publicChallenges=${publicIds.size}")
         uploadPublicProofs(repo, client, publicIds, warnings)
+        SyncDiagnosticLog.event("UPLOAD_PUBLIC_PROOFS_DONE", "warnings=${warnings.size}")
+        SyncDiagnosticLog.event("UPLOAD_ACTIVITY_ICONS_START", "")
         uploadActivityIcons(repo, client, warnings)
+        SyncDiagnosticLog.event("UPLOAD_ACTIVITY_ICONS_DONE", "warnings=${warnings.size}")
+        SyncDiagnosticLog.event("UPLOAD_PRIVATE_MEDIA_START", "privateChallenges=${privateIdsForProfiles.size}")
         uploadPrivateMedia(repo, client, warnings)
+        SyncDiagnosticLog.event("UPLOAD_PRIVATE_MEDIA_DONE", "warnings=${warnings.size}")
 
         val afterUploads = repo.snapshot()
         val finalDeletedIds = afterUploads.deletedChallengeIds.distinct()
         val finalDeletedSet = finalDeletedIds.toSet()
+        SyncDiagnosticLog.event("SYNC_STEP", "5 publish incremental + legacy + private + standings")
+        SyncDiagnosticLog.event(
+            "PUBLISH_PARTITIONS_START",
+            "checkIns=${afterUploads.checkIns.size} confirmations=${afterUploads.confirmations.size} deleted=${finalDeletedIds.size}"
+        )
         val indexChanged = publishPartitions(
             client,
             cache,
@@ -236,9 +286,11 @@ class SyncManager(
             privateIdsForProfiles + finalDeletedSet,
             finalDeletedIds
         )
+        SyncDiagnosticLog.event("PUBLISH_PARTITIONS_DONE", "indexChanged=$indexChanged")
 
         // Старые версии приложения читают обычные JSON. Обновляем их только когда
         // изменились данные, чтобы обычная синхронизация не скачивала весь файл.
+        SyncDiagnosticLog.event("LEGACY_JSON_START", "enabled=${index == null || indexChanged} indexPresent=${index != null}")
         if (index == null || indexChanged) {
             pushJson(client, PATH_CHALLENGES, challengesJson(afterUploads.challenges, finalDeletedIds), "Sync challenges", cache)
             pushJson(
@@ -257,19 +309,24 @@ class SyncManager(
                 cache
             )
         }
+        SyncDiagnosticLog.event("LEGACY_JSON_DONE", "warnings=${warnings.size}")
         pushJson(client, PATH_CATALOG, catalogJson(afterUploads.activities), "Sync catalog", cache)
 
+        SyncDiagnosticLog.event("PRIVATE_BUNDLES_START", "privateChallenges=${privateIdsForProfiles.size} remotePrivate=${remotePrivate.size}")
         pushPrivateBundles(client, afterUploads, remotePrivate, warnings)
         // Удалённые челленджи не должны оставаться в зашифрованных файлах.
         for (id in finalDeletedIds) {
             runCatchingCancellable { client.deleteFile(privateBundlePath(id), "Delete private challenge") }
         }
+        SyncDiagnosticLog.event("PRIVATE_BUNDLES_DONE", "warnings=${warnings.size}")
 
         val previousStandings = remoteStandings?.text?.let {
             runCatching { JSONObject(it) }.getOrNull()
         }
         val standings = StandingsBuilder.build(afterUploads, config, previous = previousStandings)
+        SyncDiagnosticLog.event("STANDINGS_START", "path=$PATH_STANDINGS previousPresent=${remoteStandings != null}")
         pushJson(client, PATH_STANDINGS, standings, "Sync standings", cache)
+        SyncDiagnosticLog.event("STANDINGS_DONE", "warnings=${warnings.size}")
 
         val realChallenges = afterUploads.challenges.count { !it.isDemo }
         val realCheckIns = afterUploads.checkIns.count { !it.isDemo }
@@ -291,6 +348,10 @@ class SyncManager(
         cache: MutableMap<String, RemoteFile?>
     ): RemoteData {
         val selected = index.idsPublishedAfter(since)
+        SyncDiagnosticLog.event(
+            "LOAD_INCREMENTAL_SELECTED",
+            "since=${since.orEmpty()} selected=${SyncEntity.entries.associateWith { selected[it].orEmpty().size }}"
+        )
         val buckets = mutableMapOf<SyncEntity, MutableSet<String>>()
         for (entity in SyncEntity.entries) {
             val ids = selected[entity].orEmpty()
@@ -306,11 +367,21 @@ class SyncManager(
         val profiles = mutableListOf<Profile>()
         val checkIns = mutableListOf<CheckIn>()
         val confirmations = mutableListOf<PeerConfirmation>()
+        SyncDiagnosticLog.event(
+            "LOAD_BUCKETS_SELECTED",
+            "bucketCount=${buckets.values.sumOf { it.size }} entities=${buckets.keys.joinToString()}"
+        )
         for ((entity, dates) in buckets) {
             val ids = selected[entity].orEmpty()
+            SyncDiagnosticLog.event("LOAD_ENTITY_START", "entity=$entity buckets=${dates.size} ids=${ids.size}")
             for (date in dates) {
                 val path = syncBucketPath(entity, date)
+                SyncDiagnosticLog.event("LOAD_BUCKET_START", "entity=$entity bucket=$date path=$path ids=${ids.size}")
                 val file = cache[path] ?: client.getFile(path).also { cache[path] = it }
+                SyncDiagnosticLog.event(
+                    "LOAD_BUCKET_DONE",
+                    "entity=$entity path=$path found=${file != null} chars=${file?.text?.length ?: 0}"
+                )
                 val text = file?.text ?: continue
                 for (item in parseSyncBucket(text)) {
                     if (item.id !in ids) continue
@@ -445,14 +516,22 @@ class SyncManager(
         change: BucketChanges
     ) {
         val path = syncBucketPath(entity, bucket)
+        SyncDiagnosticLog.event(
+            "WRITE_BUCKET_START",
+            "entity=$entity bucket=$bucket path=$path upserts=${change.upserts.size} removals=${change.removals.size}"
+        )
         val existing = cache[path] ?: client.getFile(path).also { cache[path] = it }
         val items = parseSyncBucket(existing?.text).associateBy { it.id }.toMutableMap()
         change.removals.forEach { items.remove(it) }
         change.upserts.forEach { (id, json) -> items[id] = SyncBucketItem(id, json) }
         val text = syncBucketJson(bucket, items.values.toList()).toString()
-        if (existing?.text == text) return
+        if (existing?.text == text) {
+            SyncDiagnosticLog.event("WRITE_BUCKET_SKIPPED_UNCHANGED", "entity=$entity path=$path")
+            return
+        }
         val sha = client.putText(path, text, "Sync ${entity.directory} $bucket", existing?.sha)
         cache[path] = RemoteFile(text, sha)
+        SyncDiagnosticLog.event("WRITE_BUCKET_DONE", "entity=$entity path=$path returnedShaPresent=${sha.isNotBlank()}")
     }
 
     private suspend fun readFile(
@@ -462,6 +541,7 @@ class SyncManager(
     ): RemoteFile? {
         val file = client.getFile(path)
         cache[path] = file
+        SyncDiagnosticLog.event("READ_FILE", "path=$path found=${file != null} chars=${file?.text?.length ?: 0}")
         return file
     }
 
@@ -473,11 +553,16 @@ class SyncManager(
         cache: MutableMap<String, RemoteFile?>
     ) {
         val text = json.toString()
+        SyncDiagnosticLog.event("PUSH_JSON_START", "path=$path newChars=${text.length} message=$message")
         val old = cache[path] ?: client.getFile(path).also { cache[path] = it }
-        if (old?.text == text) return
+        if (old?.text == text) {
+            SyncDiagnosticLog.event("PUSH_JSON_SKIPPED_UNCHANGED", "path=$path")
+            return
+        }
         val sha = old?.sha
         val newSha = client.putText(path, text, message, sha)
         cache[path] = RemoteFile(text, newSha)
+        SyncDiagnosticLog.event("PUSH_JSON_DONE", "path=$path returnedShaPresent=${newSha.isNotBlank()}")
     }
 
     private suspend fun loadPrivateBundle(

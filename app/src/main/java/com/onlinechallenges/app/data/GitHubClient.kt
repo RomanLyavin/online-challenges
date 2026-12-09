@@ -231,9 +231,6 @@ class GitHubClient(private val config: GitHubConfig) : RemoteStorage {
     }
 }
 
-/**
- * Решает, через какой бекенд идёт синхронизация: Cloudflare Worker (основной
- * путь, без GitHub token в APK) или прямой GitHub API (пользовательский токен).
- */
+/** Выбор транспорта для синхронизации. */
 fun remoteStorageFor(config: GitHubConfig): RemoteStorage =
     if (config.workerConfigured) SyncWorkerStorage(config) else GitHubClient(config)

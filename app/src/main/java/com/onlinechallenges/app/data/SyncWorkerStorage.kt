@@ -15,10 +15,7 @@ import java.io.IOException
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-/**
- * Обёртка над Cloudflare Worker, который сама делает GitHub Contents API
- * запросы от имени GitHub App. Android внутри APK не хранит GitHub token.
- */
+/** Клиент для синхронизации данных. */
 class SyncWorkerStorage(private val config: GitHubConfig) : RemoteStorage {
 
     private val client = OkHttpClient.Builder()
@@ -112,7 +109,7 @@ class SyncWorkerStorage(private val config: GitHubConfig) : RemoteStorage {
             val responseBody = response.body?.string().orEmpty()
             if (response.code == HttpCodes.UNAUTHORIZED) {
                 response.close()
-                throw GitHubException("Сервер синхронизации отклонил запрос: проверьте X-Sync-Key")
+                throw GitHubException("Не удалось подключиться к серверу синхронизации")
             }
             if (!response.isSuccessful) {
                 response.close()
@@ -225,7 +222,7 @@ class SyncWorkerStorage(private val config: GitHubConfig) : RemoteStorage {
     }
 
     private fun errorMessage(code: Int, body: String): String = when (code) {
-        HttpCodes.UNAUTHORIZED -> "Сервер синхронизации отклонил запрос (401). Проверьте X-Sync-Key."
+        HttpCodes.UNAUTHORIZED -> "Не удалось подключиться к серверу синхронизации."
         HttpCodes.TOO_MANY_REQUESTS -> "Сервер синхронизации перегружен. Повторите позже."
         else -> "Не удалось выполнить запрос к серверу синхронизации ($code)"
     }
@@ -238,7 +235,13 @@ class SyncWorkerStorage(private val config: GitHubConfig) : RemoteStorage {
                 val retryAfter = response.header("Retry-After")
                 response.close()
                 val requestedDelayMs = if (retryAfter != null) retryAfter.toLongOrNull() ?: 1L else 1L
-                delay(requestedDelayMs.coerceIn(0L, maxRetryDelayMs))
+                val retryDelayMs = requestedDelayMs.coerceIn(0L, maxRetryDelayMs)
+                SyncDiagnosticLog.event(
+                    "HTTP_RETRY",
+                    "${requestLogDetails(request)} status=${response.code} attempt=${attempt + 1} maxRetries=$maxRetries " +
+                        "retryAfter=${retryAfter.orEmpty()} delayMs=$retryDelayMs"
+                )
+                delay(retryDelayMs)
                 attempt++
                 continue
             }
@@ -248,13 +251,30 @@ class SyncWorkerStorage(private val config: GitHubConfig) : RemoteStorage {
 
     private suspend fun executeOnce(request: Request): okhttp3.Response =
         suspendCancellableCoroutine { continuation ->
+            val startedNanos = System.nanoTime()
+            val requestDetails = requestLogDetails(request)
+            SyncDiagnosticLog.event(
+                "HTTP_START",
+                "$requestDetails callTimeoutMs=${client.callTimeoutMillis}"
+            )
             val call = client.newCall(request)
             call.enqueue(object : okhttp3.Callback {
                 override fun onFailure(call: okhttp3.Call, e: IOException) {
+                    val elapsedMs = (System.nanoTime() - startedNanos) / 1_000_000
+                    SyncDiagnosticLog.event(
+                        "HTTP_ERROR",
+                        "$requestDetails elapsedMs=$elapsedMs error=${SyncDiagnosticLog.describe(e)}"
+                    )
                     if (continuation.isActive) continuation.resumeWith(Result.failure(e))
                 }
 
                 override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val elapsedMs = (System.nanoTime() - startedNanos) / 1_000_000
+                    SyncDiagnosticLog.event(
+                        "HTTP_RESPONSE",
+                        "$requestDetails status=${response.code} elapsedMs=$elapsedMs " +
+                            "contentLength=${response.header("Content-Length").orEmpty()} contentType=${response.header("Content-Type").orEmpty()}"
+                    )
                     if (continuation.isActive) {
                         continuation.resumeWith(Result.success(response))
                     } else {
@@ -264,6 +284,12 @@ class SyncWorkerStorage(private val config: GitHubConfig) : RemoteStorage {
             })
             continuation.invokeOnCancellation { call.cancel() }
         }
+
+    private fun requestLogDetails(request: Request): String {
+        val queryPath = request.url.queryParameter("path").orEmpty()
+        val queryDetail = if (queryPath.isBlank()) "" else " queryPath=$queryPath"
+        return "${request.method} ${request.url.encodedPath}$queryDetail host=${request.url.host}"
+    }
 
     private fun isRetryable(code: Int): Boolean = code == 429 || code in 500..599
 
