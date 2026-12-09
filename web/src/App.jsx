@@ -691,9 +691,6 @@ function AccountView(props) {
           </div>
         </div>
         <h3>Профиль</h3>
-        <div className="card muted" style={{ padding: 12, marginBottom: 12 }}>
-          Регистрация на сайте создаёт аккаунт без письма подтверждения через защищённую функцию Supabase. Сброс пароля и смена email на сайте недоступны, пока подтверждение email в Supabase включено для Android.
-        </div>
         <label>Имя
           <input value={profileDraft.name} onChange={(event) => setProfileDraft({ ...profileDraft, name: event.target.value })} />
         </label>
@@ -738,9 +735,6 @@ function AuthPanel({ mode, setMode, form, updateForm, busy, handlers }) {
             {tab.label}
           </button>
         ))}
-      </div>
-      <div className="card muted" style={{ padding: 12, marginBottom: 12 }}>
-        Регистрация на сайте создаёт аккаунт без письма подтверждения через защищённую функцию Supabase. Сброс пароля на сайте недоступен.
       </div>
 
       {mode === 'login' && (

@@ -186,7 +186,7 @@ class SyncWorkerStorage(private val config: GitHubConfig) : RemoteStorage {
         }
     }
 
-    private fun workerUrl(path: String): String = config.workerUrl.trimEnd('/') + path.trimStart('/')
+    private fun workerUrl(path: String): String = config.workerUrl.trimEnd('/') + "/" + path.trimStart('/')
 
     private fun syncHeaders(): Headers = Headers.Builder()
         .add("Content-Type", "application/json; charset=utf-8")
