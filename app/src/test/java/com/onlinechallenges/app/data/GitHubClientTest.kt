@@ -51,16 +51,22 @@ class GitHubClientTest {
     }
 
     @Test
-    fun `uses the worker when only the worker is configured`() {
+    fun `uses direct github when only the worker is configured`() {
         val config = GitHubConfig(workerUrl = "https://worker.example", workerKey = "worker-key")
-        assertEquals(SyncBackend.Worker, syncBackendFor(config))
-        assertTrue(remoteStorageFor(config) is SyncWorkerStorage)
+        assertEquals(SyncBackend.Direct, syncBackendFor(config))
+        assertTrue(remoteStorageFor(config) is GitHubClient)
+    }
+
+    @Test
+    fun `uses direct github without a token or worker`() {
+        val config = GitHubConfig(workerUrl = "", workerKey = "")
+        assertEquals(SyncBackend.Direct, syncBackendFor(config))
+        assertTrue(remoteStorageFor(config) is GitHubClient)
     }
 
     @Test
     fun `has a stable backend label for diagnostics`() {
         assertEquals("GitHubClient/direct", SyncBackend.Direct.label)
-        assertEquals("SyncWorkerStorage/CloudflareWorker", SyncBackend.Worker.label)
     }
 
     @Test

@@ -99,6 +99,13 @@ data class CheckInDraft(
     val existing: Boolean = false
 )
 
+sealed interface CheckInPendingAction {
+    data class DraftDate(val date: String) : CheckInPendingAction
+    data object Back : CheckInPendingAction
+    data class SelectTab(val screen: Screen) : CheckInPendingAction
+    data class Navigate(val screen: Screen) : CheckInPendingAction
+}
+
 data class SyncUiState(
     val running: Boolean = false,
     val message: String? = null,
@@ -125,6 +132,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     )
     val draft = MutableStateFlow<CheckInDraft?>(null)
     private val draftCache = mutableMapOf<String, CheckInDraft>()
+    val checkInSavePrompt = MutableStateFlow<CheckInPendingAction?>(null)
     val avatarDraft = MutableStateFlow<String?>(null)
     val uiMessage = MutableStateFlow<String?>(null)
     val reactions = MutableStateFlow(ReactionSummary())
@@ -188,11 +196,68 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun currentScreen(): Screen? = screenStack.lastOrNull()
 
     fun navigate(screen: Screen) {
+        if (checkInSavePrompt.value != null) return
+        if (currentScreenHasUnsavedCheckIn()) {
+            checkInSavePrompt.value = CheckInPendingAction.Navigate(screen)
+            return
+        }
+        navigateInternal(screen)
+    }
+
+    fun back() {
+        if (checkInSavePrompt.value != null) {
+            cancelCheckInSavePrompt()
+            return
+        }
+        if (currentScreenHasUnsavedCheckIn()) {
+            checkInSavePrompt.value = CheckInPendingAction.Back
+            return
+        }
+        backInternal()
+    }
+
+    fun selectTab(screen: Screen) {
+        if (checkInSavePrompt.value != null) return
+        if (currentScreenHasUnsavedCheckIn()) {
+            checkInSavePrompt.value = CheckInPendingAction.SelectTab(screen)
+            return
+        }
+        selectTabInternal(screen)
+    }
+
+    fun cancelCheckInSavePrompt() {
+        checkInSavePrompt.value = null
+    }
+
+    /** @param saveChanges true — сохранить отметку, false — отбросить несохранённые изменения. */
+    fun answerCheckInSavePrompt(saveChanges: Boolean) {
+        val pending = checkInSavePrompt.value ?: return
+        checkInSavePrompt.value = null
+
+        if (saveChanges) {
+            val error = saveCheckIn()
+            if (error != null) {
+                uiMessage.value = error
+                return
+            }
+        } else {
+            discardCurrentDraftChanges()
+        }
+
+        when (pending) {
+            CheckInPendingAction.Back -> backInternal()
+            is CheckInPendingAction.DraftDate -> setDraftDateInternal(pending.date, preserveCurrent = false)
+            is CheckInPendingAction.Navigate -> navigateInternal(pending.screen)
+            is CheckInPendingAction.SelectTab -> selectTabInternal(pending.screen)
+        }
+    }
+
+    private fun navigateInternal(screen: Screen) {
         if (screenStack.lastOrNull() == screen) return
         screenStack += screen
     }
 
-    fun back() {
+    private fun backInternal() {
         if (screenStack.size <= 1) return
         val removed = screenStack.removeAt(screenStack.lastIndex)
         if (removed is Screen.CheckInScreen) {
@@ -201,7 +266,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun selectTab(screen: Screen) {
+    private fun selectTabInternal(screen: Screen) {
         if (currentProfile()?.isComplete != true) {
             screenStack.clear()
             screenStack += Screen.SetupProfile
@@ -209,6 +274,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         screenStack.clear()
         screenStack += screen
+    }
+
+    private fun currentScreenHasUnsavedCheckIn(): Boolean =
+        currentScreen() is Screen.CheckInScreen && isCurrentDraftDirty()
+
+    private fun isCurrentDraftDirty(): Boolean {
+        val current = draft.value ?: return false
+        val original = originalCheckInDraft(current.challengeId, current.date) ?: return false
+        return checkInDraftDirty(original, current)
+    }
+
+    private fun originalCheckInDraft(challengeId: String, date: String): CheckInDraft? {
+        val state = repository.snapshot()
+        val challenge = state.challenge(challengeId) ?: return null
+        val profile = state.currentProfile() ?: return null
+        val existing = state.checkIn(challengeId, profile.code, date)
+        return CheckInDraft(
+            challengeId = challengeId,
+            date = date,
+            values = draftValuesFor(challenge.goals, existing),
+            attachments = draftAttachmentsFor(challenge.goals, existing),
+            note = existing?.note ?: "",
+            existing = existing != null
+        )
+    }
+
+    private fun discardCurrentDraftChanges() {
+        val current = draft.value ?: return
+        val original = originalCheckInDraft(current.challengeId, current.date)
+        val key = draftKey(current.challengeId, current.date)
+        draftCache.remove(key)
+        draft.value = original?.copy(deletedAttachmentIds = emptyList()) ?: current
     }
 
     fun openChallenge(id: String) = navigate(Screen.ChallengeDetail(id))
@@ -1103,16 +1200,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val requested = Dates.clamp(parseDate(date), challenge.start, minOf(challenge.end, today))
-        val existing = state.checkIn(challengeId, profile.code, requested.toString())
+        val original = originalCheckInDraft(challengeId, requested.toString()) ?: return
         draftCache.keys.removeAll { it.startsWith("$challengeId|") }
-        draft.value = CheckInDraft(
-            challengeId = challengeId,
-            date = requested.toString(),
-            values = draftValuesFor(challenge.goals, existing),
-            attachments = draftAttachmentsFor(challenge.goals, existing),
-            note = existing?.note ?: "",
-            existing = existing != null
-        )
+        draft.value = original
         if (screenStack.lastOrNull() !is Screen.CheckInScreen) {
             screenStack += Screen.CheckInScreen(challengeId, requested.toString())
         }
@@ -1120,30 +1210,49 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDraftDate(date: String) {
         val current = draft.value ?: return
+        if (checkInSavePrompt.value != null) return
         val challenge = repository.snapshot().challenge(current.challengeId) ?: return
         val today = LocalDate.now()
         val requested = Dates.clamp(parseDate(date), challenge.start, minOf(challenge.end, today))
         if (today.isAfter(challenge.checkInDeadline())) {
             uiMessage.value = "Время для отметок истекло: можно успеть только до ${Dates.long(challenge.checkInDeadline())}"
             draft.value = null
-            back()
+            backInternal()
             return
         }
         val targetDate = requested.toString()
         if (targetDate == current.date) return
 
-        // Запоминаем несохранённый ввод, чтобы вернуться к нему при повторном
-        // выборе этой даты, и не терять значения при переключении дней.
+        if (isCurrentDraftDirty()) {
+            checkInSavePrompt.value = CheckInPendingAction.DraftDate(targetDate)
+            return
+        }
+        setDraftDateInternal(targetDate, preserveCurrent = true)
+    }
+
+    private fun setDraftDateInternal(date: String, preserveCurrent: Boolean = true) {
+        val current = draft.value ?: return
+        val challenge = repository.snapshot().challenge(current.challengeId) ?: return
+        val today = LocalDate.now()
+        val requested = Dates.clamp(parseDate(date), challenge.start, minOf(challenge.end, today))
+        val targetDate = requested.toString()
+        if (targetDate == current.date) return
+
+        // Запоминаем черновик текущей даты и не теряем ввод при повторном выборе.
         draftCache[draftKey(current.challengeId, current.date)] = current
 
-        val cached = draftCache[draftKey(current.challengeId, targetDate)]
+        val targetKey = draftKey(current.challengeId, targetDate)
+        val cached = draftCache[targetKey]
         if (cached != null) {
             draft.value = cached
-        } else {
+        } else if (preserveCurrent) {
             val state = repository.snapshot()
             val profile = state.currentProfile() ?: return
             val existing = state.checkIn(current.challengeId, profile.code, targetDate)
             draft.value = current.movedTo(targetDate, challenge.goals, existing)
+        } else {
+            draft.value = originalCheckInDraft(current.challengeId, targetDate)
+                ?: current.movedTo(targetDate, challenge.goals, existing = null)
         }
 
         val screen = screenStack.lastOrNull()
@@ -1208,9 +1317,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun removeDraftAttachment(goalId: String, attachmentId: String) {
         val current = draft.value ?: return
-        val list = current.attachments[goalId].orEmpty().filterNot { it.id == attachmentId }
-        val removed = current.attachments[goalId].orEmpty().firstOrNull { it.id == attachmentId }?.id
-        val deleted = if (removed == null) current.deletedAttachmentIds else (current.deletedAttachmentIds + removed).distinct()
+        val currentList = current.attachments[goalId].orEmpty()
+        val list = currentList.filterNot { it.id == attachmentId }
+        val removedAttachmentId = currentList.firstOrNull { it.id == attachmentId }?.id
+        val originallySavedIds = originalCheckInDraft(current.challengeId, current.date)
+            ?.attachments?.get(goalId).orEmpty().map { it.id }.toSet()
+        val deleted = if (removedAttachmentId == null || removedAttachmentId !in originallySavedIds) {
+            current.deletedAttachmentIds
+        } else {
+            (current.deletedAttachmentIds + removedAttachmentId).distinct()
+        }
         draft.value = current.copy(attachments = current.attachments + (goalId to list), deletedAttachmentIds = deleted)
     }
 
@@ -1293,6 +1409,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             values = challenge.goals.associate { goal ->
                 goal.id to draftInputValue(actualByGoal[goal.id]?.actual)
             },
+            note = current.note.trim(),
+            deletedAttachmentIds = emptyList(),
             existing = true
         )
         draft.value = savedDraft
@@ -1418,6 +1536,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val current = syncPrefs.load()
         syncPrefs.save(
             current.copy(
+                token = syncPrefs.storedToken(),
                 autoSync = autoSync,
                 workerUrl = workerUrl.trim(),
                 workerKey = workerKey

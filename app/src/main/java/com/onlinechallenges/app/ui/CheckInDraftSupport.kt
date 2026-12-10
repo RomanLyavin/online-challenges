@@ -38,9 +38,19 @@ internal fun draftAttachmentsFor(
  * Переносит черновик на другую дату.
  *
  * Если на выбранную дату уже есть сохранённая отметка — показываем её.
- * Если отметки нет — сохраняем всё, что пользователь ввёл и приложил:
- * так можно отметить несколько дней подряд, не набирая значения заново.
+ * Если отметки нет — этот helper может сохранить всё, что пользователь ввёл и
+ * приложил; решение переносить несохранённый ввод принимает вызывающий код.
+ * AppViewModel перед переносом запрашивает «Сохранить?» для грязного черновика.
  */
+/**
+ * Есть ли реальные отличия от сохранённой отметки.
+ * Пустые строки, комментарий, вложения и удалённые вложения сравниваются с исходными.
+ */
+internal fun checkInDraftDirty(original: CheckInDraft, current: CheckInDraft): Boolean =
+    current.values != original.values ||
+        current.note != original.note ||
+        current.attachments != original.attachments
+
 internal fun CheckInDraft.movedTo(
     newDate: String,
     goals: List<ChallengeGoal>,

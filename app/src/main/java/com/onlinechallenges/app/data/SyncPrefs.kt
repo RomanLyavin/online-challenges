@@ -47,7 +47,7 @@ class SyncPrefs(private val context: Context) {
             owner = prefs.getString(KEY_OWNER, GitHubConfig.DEFAULT_OWNER) ?: GitHubConfig.DEFAULT_OWNER,
             repo = prefs.getString(KEY_REPO, GitHubConfig.DEFAULT_REPO) ?: GitHubConfig.DEFAULT_REPO,
             branch = prefs.getString(KEY_BRANCH, "main") ?: "main",
-            token = customToken,
+            token = customToken.ifBlank { BuildConfig.GITHUB_TOKEN.trim() },
             workerUrl = (storedWorkerUrl ?: BuildConfig.SYNC_WORKER_URL).trim(),
             workerKey = storedWorkerKey.ifBlank { BuildConfig.SYNC_WORKER_KEY },
             autoSync = prefs.getBoolean(KEY_AUTO, false),

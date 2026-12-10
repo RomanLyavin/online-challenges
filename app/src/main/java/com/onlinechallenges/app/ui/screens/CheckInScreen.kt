@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -77,6 +78,7 @@ import java.time.temporal.ChronoUnit
 fun CheckInScreen(vm: AppViewModel) {
     val data by vm.data.collectAsStateWithLifecycle()
     val draft by vm.draft.collectAsStateWithLifecycle()
+    val savePrompt by vm.checkInSavePrompt.collectAsStateWithLifecycle()
     val busyGoal by vm.mediaBusyGoal.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
@@ -455,6 +457,24 @@ fun CheckInScreen(vm: AppViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+
+    if (savePrompt != null) {
+        AlertDialog(
+            onDismissRequest = { vm.cancelCheckInSavePrompt() },
+            title = { Text("Сохранить?") },
+            text = { Text("Есть несохранённые изменения. Сохранить их?") },
+            confirmButton = {
+                TextButton(onClick = { vm.answerCheckInSavePrompt(saveChanges = true) }) {
+                    Text("Да")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.answerCheckInSavePrompt(saveChanges = false) }) {
+                    Text("Нет")
+                }
+            }
+        )
     }
 }
 
