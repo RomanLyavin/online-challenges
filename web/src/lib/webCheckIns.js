@@ -186,9 +186,10 @@ export async function loadCheckIns(client, challengeId, date = null) {
     .from(CHECKIN_TABLE)
     .select('id,challenge_id,user_id,participant_code,participant_name,checkin_date,results,note,created_at,updated_at')
     .eq('challenge_id', String(challengeId))
+  if (date) query = query.eq('checkin_date', String(date))
+  query = query
     .order('checkin_date', { ascending: true })
     .order('created_at', { ascending: true })
-  if (date) query = query.eq('checkin_date', String(date))
   const { data, error } = await query
   if (error) throw error
   return data || []
