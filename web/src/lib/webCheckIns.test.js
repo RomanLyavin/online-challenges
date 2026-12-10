@@ -6,6 +6,7 @@ import {
   checkInGoalId,
   checkInGoalName,
   confirmationActive,
+  loadCheckIns,
   parseCheckInNumber,
   resultActual,
   resultAttachments,
@@ -100,6 +101,30 @@ describe('web check-ins', () => {
 
     const failed = { storage: { from: () => ({ upload: async () => ({ error: new Error('storage failed') }) }) } }
     await expect(uploadProof(failed, { userId: 'u1', file: new File(['x'], 'x.jpg', { type: 'image/jpeg' }) })).rejects.toThrow('storage failed')
+  })
+})
+
+describe('loadCheckIns', () => {
+  it('applies filters before ordering', async () => {
+    const calls = []
+    const query = {
+      eq(column, value) { calls.push(['eq', column, value]); return query },
+      order(column, options) { calls.push(['order', column, options]); return query },
+      then(resolve) { return resolve({ data: [], error: null }) }
+    }
+    const client = { from() { return { select() { return query } } } }
+
+    await loadCheckIns(client, 'c1', '2026-12-10')
+
+    expect(calls.slice(0, 2)).toEqual([
+      ['eq', 'challenge_id', 'c1'],
+      ['eq', 'checkin_date', '2026-12-10']
+    ])
+    expect(calls.filter((call) => call[0] === 'order')).toEqual([
+      ['order', 'checkin_date', { ascending: true }],
+      ['order', 'created_at', { ascending: true }]
+    ])
+    expect(calls.findIndex((call) => call[0] === 'order')).toBeGreaterThan(calls.filter((call) => call[0] === 'eq').length - 1)
   })
 })
 
