@@ -75,6 +75,56 @@ class CheckInDraftSupportTest {
     }
 
     @Test
+    fun `unchanged draft has no unsaved changes`() {
+        val original = CheckInDraft(
+            challengeId = "ch-1",
+            date = "2026-12-08",
+            values = mapOf("steps" to "10000", "plank" to "2"),
+            attachments = mapOf("steps" to listOf(photo("proof.jpg"))),
+            note = "комментарий",
+            existing = true
+        )
+
+        assertFalse(checkInDraftDirty(original, original.copy()))
+    }
+
+    @Test
+    fun `changed existing number note or attachments require saving`() {
+        val original = CheckInDraft(
+            challengeId = "ch-1",
+            date = "2026-12-08",
+            values = mapOf("steps" to "10000"),
+            attachments = mapOf("steps" to listOf(photo("proof.jpg"))),
+            note = "комментарий"
+        )
+
+        assertTrue(checkInDraftDirty(original, original.copy(values = original.values + ("steps" to "10001"))))
+        assertTrue(checkInDraftDirty(original, original.copy(note = "другой комментарий")))
+        assertTrue(checkInDraftDirty(original, original.copy(attachments = original.attachments + ("steps" to emptyList()))))
+    }
+
+    @Test
+    fun `invalid edited number is still an unsaved change`() {
+        val original = CheckInDraft(
+            challengeId = "ch-1",
+            date = "2026-12-08",
+            values = mapOf("steps" to "10000")
+        )
+
+        assertTrue(checkInDraftDirty(original, original.copy(values = original.values + ("steps" to "100x"))))
+    }
+
+    @Test
+    fun `added then removed attachment returns to original saved state`() {
+        val original = CheckInDraft(challengeId = "ch-1", date = "2026-12-08", attachments = mapOf("steps" to emptyList()))
+        val added = original.copy(attachments = original.attachments + ("steps" to listOf(photo("new.jpg"))))
+        val removed = added.copy(attachments = original.attachments)
+
+        assertTrue(checkInDraftDirty(original, added))
+        assertFalse(checkInDraftDirty(original, removed))
+    }
+
+    @Test
     fun `draft numbers use a dot and no trailing zeros`() {
         assertEquals("10000", formatDraftNumber(10_000.0))
         assertEquals("2.5", formatDraftNumber(2.50))

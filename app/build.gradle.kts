@@ -20,9 +20,17 @@ if (localPropertiesFile.exists()) {
 // Секреты синхронизации хранятся в local.properties (не в репозитории).
 val syncWorkerUrl = localProperties.getProperty("sync.worker.url", "").trim()
 val syncWorkerKey = localProperties.getProperty("sync.worker.key", "").trim()
+val embeddedGithubToken = localProperties.getProperty("github.token", "").trim()
 val supabaseUrl = localProperties.getProperty("SUPABASE_URL", "").trim()
 val supabasePublishableKey = localProperties.getProperty("SUPABASE_PUBLISHABLE_KEY", "").trim()
     .ifBlank { localProperties.getProperty("SUPABASE_ANON_KEY", "").trim() }
+
+fun buildConfigStringLiteral(value: String): String =
+    "\"" + value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r") + "\""
 
 android {
     namespace = "com.onlinechallenges.app"
@@ -32,10 +40,11 @@ android {
         applicationId = "com.onlinechallenges.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.6.13"
+        versionCode = 27
+        versionName = "1.6.14"
         buildConfigField("String", "SYNC_WORKER_URL", "\"$syncWorkerUrl\"")
         buildConfigField("String", "SYNC_WORKER_KEY", "\"$syncWorkerKey\"")
+        buildConfigField("String", "GITHUB_TOKEN", buildConfigStringLiteral(embeddedGithubToken))
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$supabasePublishableKey\"")
         resourceConfigurations += listOf("ru")

@@ -9,11 +9,12 @@ import {
 } from './lib/auth.js'
 import { REACTIONS, checkInId, loadReactions, toggleReaction } from './lib/reactions.js'
 import { joinChallenge, leaveChallenge, loadParticipation, participantName } from './lib/participation.js'
+import { participantPointsByDay } from './lib/participantPoints.js'
 import BugReportDialog from './BugReportDialog.jsx'
 import { BUG_REPORT_TEXTS as BUG_REPORT_TEXT } from './lib/bugReportTexts.js'
 import donateImage from './assets/donate.jpg'
 
-const APP_VERSION = '1.6.13'
+const APP_VERSION = '1.6.14'
 const SUPPORT_URL = 'https://t.tb.ru/pm_short/AOdA22MAdsS'
 const TABS = [
   { id: 'home', label: 'Главная', icon: '🏠' },
@@ -505,6 +506,76 @@ function HomeView({ standings, checkIns, summary, participation, participationTa
   )
 }
 
+const CHART_COLORS = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed']
+
+function ParticipantPointsChart({ challenge }) {
+  const chart = participantPointsByDay(challenge)
+  if (!chart.dates.length || !chart.series.length) return null
+
+  const width = Math.max(320, chart.dates.length * 34)
+  const height = 180
+  const left = 28
+  const right = 10
+  const top = 12
+  const bottom = 28
+  const plotWidth = width - left - right
+  const plotHeight = height - top - bottom
+  const maxPoints = Math.max(1, chart.maxPoints)
+  const x = (index) => chart.dates.length === 1
+    ? left + plotWidth / 2
+    : left + (index / (chart.dates.length - 1)) * plotWidth
+  const y = (value) => top + plotHeight - (value / maxPoints) * plotHeight
+
+  return (
+    <section className="participant-chart" aria-label="График баллов участников по дням">
+      <div className="participant-chart-title">
+        <strong>Баллы по дням</strong>
+        <small>до 5 участников</small>
+      </div>
+      <div className="participant-chart-scroll">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          style={{ width, maxWidth: 'none', height }}
+          role="img"
+          aria-label="Сколько баллов получил каждый участник за каждый день"
+        >
+          <line x1={left} y1={top + plotHeight} x2={width - right} y2={top + plotHeight} className="chart-axis" />
+          <line x1={left} y1={top} x2={left} y2={top + plotHeight} className="chart-axis" />
+          <text x="0" y={top + 4} className="chart-label">{maxPoints}</text>
+          <text x="0" y={top + plotHeight} className="chart-label">0</text>
+          {chart.series.map((participant, seriesIndex) => {
+            const color = CHART_COLORS[seriesIndex % CHART_COLORS.length]
+            const points = participant.points.map((value, index) => `${x(index)},${y(value)}`).join(' ')
+            return (
+              <g key={participant.code} color={color}>
+                <polyline points={points} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+                {participant.points.map((value, index) => (
+                  <circle key={`${participant.code}-${chart.dates[index]}`} cx={x(index)} cy={y(value)} r="3" fill={color}>
+                    <title>{participant.name} · {chart.dates[index]}: {value}</title>
+                  </circle>
+                ))}
+              </g>
+            )
+          })}
+          {chart.dates.map((date, index) => (
+            <text key={date} x={x(index)} y={height - 8} textAnchor="middle" className="chart-label">
+              {date.slice(5)}
+            </text>
+          ))}
+        </svg>
+      </div>
+      <div className="participant-chart-legend">
+        {chart.series.map((participant, index) => (
+          <span key={participant.code} title={participant.name}>
+            <i style={{ background: CHART_COLORS[index % CHART_COLORS.length] }} />
+            {participant.name}
+          </span>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 function ChallengeCard({ challenge, summary, participation, participationTableMissing, sessionUser, onReact, onJoin, onLeave }) {
   const isPrivate = challenge.visibility === 'PRIVATE'
   const joinedWeb = (participation || []).filter((item) => item.challenge_id === challenge.id)
@@ -523,23 +594,25 @@ function ChallengeCard({ challenge, summary, participation, participationTableMi
         </div>
         <b className="points">{formatNumber(participantCount)} уч.</b>
       </div>
-      <div className="join-row">
-        {participationTableMissing ? (
-          <small className="muted">Вступление с сайта появится после настройки Supabase.</small>
-        ) : isJoined ? (
-          <>
-            <span className="chip">Вы участвуете</span>
-            <button className="text-button" type="button" onClick={() => onLeave(challenge.id)}>Выйти</button>
-          </>
-        ) : (
-          <button className="secondary-button" type="button" onClick={() => onJoin(challenge.id)}>
-            {sessionUser ? 'Присоединиться' : 'Войти, чтобы присоединиться'}
-          </button>
-        )}
-        {!participationTableMissing && !!joinedWeb.length && (
-          <small className="muted">На сайте: {joinedWeb.map((item) => item.user_name || 'Участник').join(', ')}</small>
-        )}
-      </div>
+      {challenge.status !== 'FINISHED' && (
+        <div className="join-row">
+          {participationTableMissing ? (
+            <small className="muted">Вступление с сайта появится после настройки Supabase.</small>
+          ) : isJoined ? (
+            <>
+              <span className="chip">Вы участвуете</span>
+              <button className="text-button" type="button" onClick={() => onLeave(challenge.id)}>Выйти</button>
+            </>
+          ) : (
+            <button className="secondary-button" type="button" onClick={() => onJoin(challenge.id)}>
+              {sessionUser ? 'Присоединиться' : 'Войти, чтобы присоединиться'}
+            </button>
+          )}
+          {!participationTableMissing && !!joinedWeb.length && (
+            <small className="muted">На сайте: {joinedWeb.map((item) => item.user_name || 'Участник').join(', ')}</small>
+          )}
+        </div>
+      )}
       {!isPrivate && (
         <>
           <div className="goal-row">
@@ -554,6 +627,7 @@ function ChallengeCard({ challenge, summary, participation, participationTableMi
               <span key={entry.code}>{entry.medal} {entry.name} · {formatNumber(entry.points)}</span>
             ))}
           </div>
+          <ParticipantPointsChart challenge={challenge} />
           <div className="recent-block">
             {(challenge.recent || []).slice(0, 3).map((item, index) => (
               <RecentRow
