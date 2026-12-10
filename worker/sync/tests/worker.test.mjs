@@ -93,6 +93,7 @@ test('path traversal and unknown paths are rejected', () => {
   assert.throws(() => validatePath('data\\catalog.json'), HttpError);
   assert.throws(() => validatePath('src/Main.kt'), HttpError);
   assert.throws(() => validatePath('data/v2/challenges/2026-12-09.json/../x.json'), HttpError);
+  assert.equal(validatePath('data/v2/index.json'), 'data/v2/index.json');
   assert.equal(validatePath('data/v2/challenges/2026-12-09.json'), 'data/v2/challenges/2026-12-09.json');
   assert.equal(validatePath('data/private/abc.enc'), 'data/private/abc.enc');
   assert.equal(validatePath('confirmations/u1/c1/photo.png'), 'confirmations/u1/c1/photo.png');
