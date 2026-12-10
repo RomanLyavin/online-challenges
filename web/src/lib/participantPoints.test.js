@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { participantPointsByDay } from './participantPoints.js'
+import { normalizeChartColor, participantPointsByDay } from './participantPoints.js'
 
 describe('participantPointsByDay', () => {
   it('builds per-day points for each participant', () => {
@@ -17,8 +17,8 @@ describe('participantPointsByDay', () => {
 
     expect(chart.dates).toEqual(['2026-12-01', '2026-12-02'])
     expect(chart.series).toEqual([
-      { code: 'U-1', name: 'Анна', points: [2, 1] },
-      { code: 'U-2', name: 'Борис', points: [1, 0] }
+      { code: 'U-1', name: 'Анна', color: '#2563eb', points: [2, 1] },
+      { code: 'U-2', name: 'Борис', color: '#dc2626', points: [1, 0] }
     ])
     expect(chart.maxPoints).toBe(2)
   })
@@ -37,6 +37,22 @@ describe('participantPointsByDay', () => {
     expect(chart.series.map((participant) => participant.code)).toEqual(['U-1', 'U-2', 'U-3', 'U-4', 'U-5'])
     expect(chart.series[0].points).toEqual([0, 0])
     expect(chart.series[4].points).toEqual([0, 1])
+  })
+
+  it('uses a user-selected color and safely falls back for invalid colors', () => {
+    const challenge = {
+      participants: [{ code: 'U-1', name: 'Анна' }, { code: 'U-2', name: 'Борис' }],
+      recent: [
+        { code: 'U-1', date: '2026-12-01', results: [{ completed: true }] },
+        { code: 'U-2', date: '2026-12-01', results: [{ completed: true }] }
+      ]
+    }
+    const chart = participantPointsByDay(challenge, 5, { 'U-1': '#123ABC', 'U-2': 'red' })
+
+    expect(chart.series[0].color).toBe('#123abc')
+    expect(chart.series[1].color).toBe('#dc2626')
+    expect(normalizeChartColor('not-a-color', '#123abc')).toBe('#123abc')
+    expect(normalizeChartColor('#ABCDEF')).toBe('#abcdef')
   })
 
   it('returns an empty chart for missing, malformed, or incomplete data', () => {

@@ -1,4 +1,11 @@
 export const MAX_PARTICIPANTS = 5
+export const DEFAULT_CHART_COLOR = '#2563eb'
+export const CHART_COLORS = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed']
+
+export function normalizeChartColor(value, fallback = DEFAULT_CHART_COLOR) {
+  const color = String(value || '').trim()
+  return /^#[0-9a-f]{6}$/i.test(color) ? color.toLowerCase() : fallback
+}
 
 function participantName(participant, fallbackCode) {
   return participant?.name || participant?.code || fallbackCode || 'Участник'
@@ -12,7 +19,7 @@ function completedPoints(item) {
 /**
  * @returns {{ dates: string[], series: Array<{ code: string, name: string, points: number[] }>, maxPoints: number }}
  */
-export function participantPointsByDay(challenge, maxParticipants = MAX_PARTICIPANTS) {
+export function participantPointsByDay(challenge, maxParticipants = MAX_PARTICIPANTS, chartColors = {}) {
   const recent = Array.isArray(challenge?.recent) ? challenge.recent : []
   const participants = Array.isArray(challenge?.participants) ? challenge.participants : []
   const requestedMax = Number.isFinite(Number(maxParticipants)) ? Math.floor(Number(maxParticipants)) : MAX_PARTICIPANTS
@@ -41,8 +48,9 @@ export function participantPointsByDay(challenge, maxParticipants = MAX_PARTICIP
     totals.set(key, (totals.get(key) || 0) + completedPoints(item))
   }
 
-  const series = selected.map((participant) => ({
+  const series = selected.map((participant, index) => ({
     ...participant,
+    color: normalizeChartColor(chartColors?.[participant.code], CHART_COLORS[index % CHART_COLORS.length]),
     points: dates.map((date) => totals.get(`${participant.code}\u0000${date}`) || 0)
   }))
   const maxPoints = Math.max(0, ...series.flatMap((participant) => participant.points))

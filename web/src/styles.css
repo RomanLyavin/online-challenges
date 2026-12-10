@@ -278,6 +278,57 @@ a { color: var(--brand); }
 .recent-row.compact { align-items: flex-start; flex-direction: column; padding: 8px 0; }
 .recent-row.compact .reactions { margin-top: 4px; }
 
+.challenge-title-button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.challenge-title-button:hover { color: var(--brand); }
+.challenge-detail { display: grid; gap: 10px; }
+.participant-chart-toggle { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 13px; }
+.participant-chart-toggle input { width: auto; }
+.chart-color-label input[type="color"] {
+  width: 52px;
+  height: 36px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.checkin-panel { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; display: grid; gap: 12px; }
+.checkin-panel h4 { margin: 0; }
+.checkin-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.checkin-panel-head small { color: var(--muted); }
+.checkin-form { display: grid; gap: 10px; }
+.checkin-form label, .checkin-panel label { display: grid; gap: 5px; color: var(--muted); font-size: 13px; }
+.checkin-form input, .checkin-form textarea, .checkin-panel input { width: 100%; }
+.checkin-form input[type="checkbox"] { width: auto; }
+.checkin-panel .checkin-date input { max-width: 220px; }
+.checkin-goals { display: grid; gap: 8px; }
+.checkin-goal { border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: grid; gap: 8px; }
+.checkin-goal-title { display: flex; justify-content: space-between; gap: 8px; color: var(--text); }
+.checkin-goal-title small { color: var(--muted); }
+.checkin-photo { display: grid; gap: 6px; }
+.checkin-photo-button { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; width: fit-content; }
+.checkin-photo-button input[type="file"] { display: none; }
+.checkin-proofs { display: grid; gap: 5px; }
+.checkin-proof { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.checkin-proof img { width: 42px; height: 42px; object-fit: cover; border-radius: 8px; }
+.checkin-proof span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.checkin-proof button { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 18px; }
+.checkin-note textarea { min-height: 72px; }
+.checkin-confirmations { border-top: 1px solid var(--border); padding-top: 10px; display: grid; gap: 8px; }
+.checkin-other { border: 1px solid var(--border); border-radius: 12px; padding: 9px; display: grid; gap: 6px; }
+.checkin-result { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+.checkin-result button { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 5px 9px; cursor: pointer; }
+.checkin-result button.checkin-confirmed { color: var(--success); border-color: var(--success); }
+.checkin-message { margin: 0; }
+
 .reaction {
   border: 1px solid var(--border);
   background: var(--surface);
