@@ -84,7 +84,23 @@ Android-приложение подтверждает почту кодом/сс
 RLS разрешает всем читать список участников, а добавлять/удалять запись —
 только авторизованному пользователю от своего имени.
 
-## 4. URL
+## 4. Web check-ins и цвет графика
+
+Выполните `migrations/20261210170000_challenge_checkins.sql` в **SQL Editor**
+или через `supabase db push`. Миграция создаёт:
+
+- `public.participant_settings` + `chart_color`, `participant_code`, `user_id`;
+- `public.challenge_checkins`;
+- `public.challenge_checkin_confirmations`;
+- публичный bucket `challenge-checkins` для JPEG/PNG/WebP/HEIC/HEIF, лимит 40 МБ;
+- RLS: check-in/confirmation только для участника, confirmation только чужих
+  результатов, право менять свои записи; фото загружает/меняет/удаляет только
+  владелец внутри папки `<user_id>/...`, читать публичные URL можно всем.
+
+В настройках профиля пользователь выбирает цвет `#RRGGBB` (по умолчанию
+`#2563eb`); график использует его для своего `participant_code`.
+
+## 5. URL
 
 В **Authentication → URL Configuration**:
 

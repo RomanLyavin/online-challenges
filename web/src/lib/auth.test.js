@@ -18,12 +18,14 @@ describe('auth helpers', () => {
     expect(profileFromUser({ email: 'user@example.com', user_metadata: {} })).toEqual({
       name: 'user',
       code: '',
-      email: 'user@example.com'
+      email: 'user@example.com',
+      chartColor: '#2563eb'
     })
     expect(profileFromUser({ email: 'user@example.com', user_metadata: { display_name: 'Аня', participant_code: 'a1' } })).toEqual({
       name: 'Аня',
       code: 'a1',
-      email: 'user@example.com'
+      email: 'user@example.com',
+      chartColor: '#2563eb'
     })
   })
 })

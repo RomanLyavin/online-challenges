@@ -14,6 +14,40 @@ export async function loadParticipation(client, { includeUserId = false } = {}) 
   return data || []
 }
 
+export async function loadChartColors(client) {
+  if (!client) return {}
+  const { data, error } = await client
+    .from('participant_settings')
+    .select('participant_code,chart_color')
+  if (error) throw error
+  return Object.fromEntries((data || [])
+    .filter((row) => row.participant_code && /^#[0-9a-f]{6}$/i.test(row.chart_color || ''))
+    .map((row) => [row.participant_code, String(row.chart_color).toLowerCase()]))
+}
+
+export async function saveChartColor(client, user, chartColor) {
+  if (!client) throw new Error('Настройки недоступны')
+  if (!user?.id) throw new Error('Войдите, чтобы выбрать цвет')
+  const color = String(chartColor || '').toLowerCase()
+  if (!/^#[0-9a-f]{6}$/.test(color)) throw new Error('Выберите корректный цвет')
+
+  const metadata = user.user_metadata || {}
+  const { error } = await client
+    .from('participant_settings')
+    .upsert({
+      user_id: user.id,
+      participant_code: String(metadata.participant_code || metadata.code || '').slice(0, 80),
+      chart_color: color,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'user_id' })
+  if (error) throw error
+
+  // Also keep the preference in auth metadata for simple personal display/fallback.
+  const { error: authError } = await client.auth.updateUser({ data: { chart_color: color } })
+  if (authError) throw authError
+  return color
+}
+
 export async function joinChallenge(client, userId, userName, challengeId) {
   if (!client) throw new Error('Участие недоступно')
   if (!userId) throw new Error('Войдите, чтобы присоединиться к челленджу')

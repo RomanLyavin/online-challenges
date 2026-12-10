@@ -8,8 +8,16 @@ import {
   profileFromUser
 } from './lib/auth.js'
 import { REACTIONS, checkInId, loadReactions, toggleReaction } from './lib/reactions.js'
-import { joinChallenge, leaveChallenge, loadParticipation, participantName } from './lib/participation.js'
+import {
+  joinChallenge,
+  leaveChallenge,
+  loadChartColors,
+  loadParticipation,
+  participantName,
+  saveChartColor
+} from './lib/participation.js'
 import { participantPointsByDay } from './lib/participantPoints.js'
+import ChallengeCheckInPanel from './ChallengeCheckInPanel.jsx'
 import BugReportDialog from './BugReportDialog.jsx'
 import { BUG_REPORT_TEXTS as BUG_REPORT_TEXT } from './lib/bugReportTexts.js'
 import donateImage from './assets/donate.jpg'
@@ -40,7 +48,7 @@ function App() {
   const [route, setRoute] = useState(() => window.location.hash.slice(1) || 'home')
   const [mode, setMode] = useState('login')
   const [form, setForm] = useState({ email: '', password: '', confirm: '' })
-  const [profileDraft, setProfileDraft] = useState({ name: '', code: '', email: '' })
+  const [profileDraft, setProfileDraft] = useState(() => profileFromUser(null))
   const [emailDraft, setEmailDraft] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -51,6 +59,7 @@ function App() {
   const [participationTableMissing, setParticipationTableMissing] = useState(false)
   const [theme, setTheme] = useState(() => localStorage.getItem('online-challenges-theme') || 'light')
   const [bugReportOpen, setBugReportOpen] = useState(false)
+  const [chartColors, setChartColors] = useState({})
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -132,6 +141,30 @@ function App() {
     refreshParticipation()
   }, [refreshParticipation, session?.user?.id])
 
+  useEffect(() => {
+    if (!supabase) return
+    let cancelled = false
+    async function refreshChartColors() {
+      try {
+        const colors = await loadChartColors(supabase)
+        if (!cancelled) setChartColors(colors)
+      } catch (err) {
+        const text = err?.message || ''
+        if (!/schema cache|participant_settings|relation .* does not exist/i.test(text) && !cancelled) {
+          setMessage(authMessage(err))
+        }
+      }
+    }
+    refreshChartColors()
+    return () => { cancelled = true }
+  }, [session?.user?.id])
+
+  const renderedChartColors = useMemo(() => {
+    const ownCode = profileFromUser(session?.user).code
+    const ownColor = profileDraft.chartColor || profileFromUser(session?.user).chartColor
+    return ownCode ? { ...chartColors, [ownCode]: ownColor } : chartColors
+  }, [chartColors, profileDraft.chartColor, session?.user])
+
   function navigate(tab) {
     window.location.hash = tab
     setRoute(tab)
@@ -203,13 +236,19 @@ function App() {
 
   async function saveProfile() {
     await run(async () => {
-      const { error: updateError } = await supabase.auth.updateUser({
+      const participantCode = profileDraft.code.trim().toUpperCase()
+      const chartColor = String(profileDraft.chartColor || '#2563eb').toLowerCase()
+      const { data, error: updateError } = await supabase.auth.updateUser({
         data: {
           display_name: profileDraft.name.trim(),
-          participant_code: profileDraft.code.trim().toUpperCase()
+          participant_code: participantCode,
+          chart_color: chartColor
         }
       })
       if (updateError) throw updateError
+      await saveChartColor(supabase, data?.user || session.user, chartColor)
+      setChartColors((current) => participantCode ? { ...current, [participantCode]: chartColor } : current)
+      setProfileDraft((current) => ({ ...current, chartColor }))
       setMessage('Профиль сохранён')
     })
   }
@@ -227,7 +266,7 @@ function App() {
   async function signOut() {
     await run(async () => {
       await supabase.auth.signOut()
-      setProfileDraft({ name: '', code: '', email: '' })
+      setProfileDraft(profileFromUser(null))
       setMessage('Вы вышли из аккаунта')
     })
   }
@@ -294,7 +333,15 @@ function App() {
     })
   }
 
-  const tab = TABS.some((item) => item.id === route) ? route : 'home'
+  const challengeMatch = route.match(/^challenge\/([^/]+)$/)
+  let selectedChallengeId = ''
+  if (challengeMatch) {
+    try { selectedChallengeId = decodeURIComponent(challengeMatch[1]) } catch { selectedChallengeId = challengeMatch[1] }
+  }
+  const selectedChallenge = selectedChallengeId
+    ? (standings?.challenges || []).find((challenge) => challenge.id === selectedChallengeId)
+    : null
+  const tab = selectedChallenge ? 'challenge' : TABS.some((item) => item.id === route) ? route : 'home'
   const repoUrl = standings?.repoUrl || 'https://github.com/RomanLyavin/online-challenges'
   const pagesUrl = standings?.pagesUrl || 'https://romanlyavin.github.io/online-challenges/'
 
@@ -328,7 +375,23 @@ function App() {
         {message && <div className="alert info" role="status">{message}</div>}
         {dataError && <div className="alert error" role="alert">{dataError}</div>}
 
-        {tab === 'home' && (
+        {selectedChallenge && (
+          <section className="challenge-detail">
+            <button className="text-button" type="button" onClick={() => navigate('home')}>← Назад к челленджам</button>
+            <ChallengeCard
+              challenge={selectedChallenge}
+              summary={summary}
+              participation={participation}
+              participationTableMissing={participationTableMissing}
+              sessionUser={session?.user}
+              onReact={react}
+              onJoin={join}
+              onLeave={leave}
+              chartColors={renderedChartColors}
+            />
+          </section>
+        )}
+        {!selectedChallenge && tab === 'home' && (
           <HomeView
             standings={standings}
             checkIns={checkIns}
@@ -339,10 +402,12 @@ function App() {
             onReact={react}
             onJoin={join}
             onLeave={leave}
+            onOpen={(id) => navigate(`challenge/${encodeURIComponent(id)}`)}
+            chartColors={renderedChartColors}
             onAccount={() => navigate('account')}
           />
         )}
-        {tab === 'catalog' && <CatalogView standings={standings} />}
+        {!selectedChallenge && tab === 'catalog' && <CatalogView standings={standings} />}
         {tab === 'account' && (
           <AccountView
             session={session}
@@ -398,7 +463,7 @@ function App() {
   )
 }
 
-function HomeView({ standings, checkIns, summary, participation, participationTableMissing, sessionUser, onReact, onJoin, onLeave, onAccount }) {
+function HomeView({ standings, checkIns, summary, participation, participationTableMissing, sessionUser, onReact, onJoin, onLeave, onOpen, chartColors, onAccount }) {
   const [challengeFilter, setChallengeFilter] = useState('all')
   if (!standings) return <Loading />
   const users = [...(standings.users || [])].sort((a, b) => number(b.points) - number(a.points)).slice(0, 10)
@@ -477,6 +542,8 @@ function HomeView({ standings, checkIns, summary, participation, participationTa
               onReact={onReact}
               onJoin={onJoin}
               onLeave={onLeave}
+              onOpen={onOpen}
+              chartColors={chartColors || {}}
             />
           ))}
           {!challenges.length && <Empty text="Челленджей по этому отбору нет" />}
@@ -506,10 +573,20 @@ function HomeView({ standings, checkIns, summary, participation, participationTa
   )
 }
 
-const CHART_COLORS = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed']
+function chartVisibilityKey(challengeId) {
+  return `online-challenges-chart-visible:${challengeId || 'challenge'}`
+}
 
-function ParticipantPointsChart({ challenge }) {
-  const chart = participantPointsByDay(challenge)
+function readChartVisible(challengeId) {
+  try {
+    return window.localStorage.getItem(chartVisibilityKey(challengeId)) !== 'false'
+  } catch {
+    return true
+  }
+}
+
+function ParticipantPointsChart({ challenge, chartColors = {} }) {
+  const chart = participantPointsByDay(challenge, 5, chartColors)
   if (!chart.dates.length || !chart.series.length) return null
 
   const width = Math.max(320, chart.dates.length * 34)
@@ -543,8 +620,8 @@ function ParticipantPointsChart({ challenge }) {
           <line x1={left} y1={top} x2={left} y2={top + plotHeight} className="chart-axis" />
           <text x="0" y={top + 4} className="chart-label">{maxPoints}</text>
           <text x="0" y={top + plotHeight} className="chart-label">0</text>
-          {chart.series.map((participant, seriesIndex) => {
-            const color = CHART_COLORS[seriesIndex % CHART_COLORS.length]
+          {chart.series.map((participant) => {
+            const color = participant.color
             const points = participant.points.map((value, index) => `${x(index)},${y(value)}`).join(' ')
             return (
               <g key={participant.code} color={color}>
@@ -565,9 +642,9 @@ function ParticipantPointsChart({ challenge }) {
         </svg>
       </div>
       <div className="participant-chart-legend">
-        {chart.series.map((participant, index) => (
+        {chart.series.map((participant) => (
           <span key={participant.code} title={participant.name}>
-            <i style={{ background: CHART_COLORS[index % CHART_COLORS.length] }} />
+            <i style={{ background: participant.color }} />
             {participant.name}
           </span>
         ))}
@@ -576,17 +653,32 @@ function ParticipantPointsChart({ challenge }) {
   )
 }
 
-function ChallengeCard({ challenge, summary, participation, participationTableMissing, sessionUser, onReact, onJoin, onLeave }) {
+function ChallengeCard({ challenge, summary, participation, participationTableMissing, sessionUser, onReact, onJoin, onLeave, onOpen, chartColors = {} }) {
   const isPrivate = challenge.visibility === 'PRIVATE'
   const joinedWeb = (participation || []).filter((item) => item.challenge_id === challenge.id)
   const isJoined = Boolean(sessionUser && joinedWeb.some((item) => item.user_id === sessionUser.id))
   const participantCount = (challenge.participantCount ?? (challenge.participants || []).length) + joinedWeb.length
+  const ownCode = profileFromUser(sessionUser).code
+  const isParticipant = Boolean(
+    (challenge.participants || []).some((participant) => participant.code === ownCode) ||
+    (sessionUser && joinedWeb.some((item) => item.user_id === sessionUser.id))
+  )
+  const checkInOpen = isCheckInOpen(challenge)
+  const [showChart, setShowChart] = useState(() => readChartVisible(challenge.id))
+  const setChartVisible = (visible) => {
+    setShowChart(visible)
+    try { window.localStorage.setItem(chartVisibilityKey(challenge.id), String(visible)) } catch { /* ignore */ }
+  }
   return (
     <article className="card challenge-card">
       <div className="challenge-head">
         <div>
           <span className={isPrivate ? 'chip chip-private' : 'chip'}>{isPrivate ? 'Приватный' : challenge.statusLabel || challenge.status}</span>
-          <h3>{challenge.title}</h3>
+          <h3>
+            {onOpen ? (
+              <button className="challenge-title-button" type="button" onClick={() => onOpen(challenge.id)}>{challenge.title}</button>
+            ) : challenge.title}
+          </h3>
           {challenge.description && <p>{challenge.description}</p>}
           {challenge.status === 'FINISHED' && isCheckInOpen(challenge) && (
             <small className="muted">Отметки за последний день принимаются до {checkInDeadline(challenge)}.</small>
@@ -627,7 +719,17 @@ function ChallengeCard({ challenge, summary, participation, participationTableMi
               <span key={entry.code}>{entry.medal} {entry.name} · {formatNumber(entry.points)}</span>
             ))}
           </div>
-          <ParticipantPointsChart challenge={challenge} />
+          <ChallengeCheckInPanel
+            challenge={challenge}
+            sessionUser={sessionUser}
+            isParticipant={isParticipant}
+            checkInOpen={checkInOpen}
+          />
+          <label className="participant-chart-toggle">
+            <input type="checkbox" checked={showChart} onChange={(event) => setChartVisible(event.target.checked)} />
+            Показывать график
+          </label>
+          {showChart && <ParticipantPointsChart challenge={challenge} chartColors={chartColors} />}
           <div className="recent-block">
             {(challenge.recent || []).slice(0, 3).map((item, index) => (
               <RecentRow
@@ -770,6 +872,13 @@ function AccountView(props) {
         </label>
         <label>Код участника
           <input value={profileDraft.code} onChange={(event) => setProfileDraft({ ...profileDraft, code: event.target.value.toUpperCase() })} />
+        </label>
+        <label className="chart-color-label">Цвет графика
+          <input
+            type="color"
+            value={/^#[0-9a-f]{6}$/i.test(profileDraft.chartColor || '') ? profileDraft.chartColor : '#2563eb'}
+            onChange={(event) => setProfileDraft({ ...profileDraft, chartColor: event.target.value })}
+          />
         </label>
         <button className="primary-button" type="button" disabled={busy} onClick={handlers.saveProfile}>Сохранить профиль</button>
         <hr />
