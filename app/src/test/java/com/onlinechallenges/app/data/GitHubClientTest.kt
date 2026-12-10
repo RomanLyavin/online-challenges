@@ -40,6 +40,30 @@ class GitHubClientTest {
     }
 
     @Test
+    fun `prefers direct github when a token is saved`() {
+        val config = GitHubConfig(
+            token = "token",
+            workerUrl = "https://worker.example",
+            workerKey = "worker-key"
+        )
+        assertEquals(SyncBackend.Direct, syncBackendFor(config))
+        assertTrue(remoteStorageFor(config) is GitHubClient)
+    }
+
+    @Test
+    fun `uses the worker when only the worker is configured`() {
+        val config = GitHubConfig(workerUrl = "https://worker.example", workerKey = "worker-key")
+        assertEquals(SyncBackend.Worker, syncBackendFor(config))
+        assertTrue(remoteStorageFor(config) is SyncWorkerStorage)
+    }
+
+    @Test
+    fun `has a stable backend label for diagnostics`() {
+        assertEquals("GitHubClient/direct", SyncBackend.Direct.label)
+        assertEquals("SyncWorkerStorage/CloudflareWorker", SyncBackend.Worker.label)
+    }
+
+    @Test
     fun `server error has understandable message`() {
         val client = GitHubClient(GitHubConfig())
         val message = client.errorMessage(500, """{"message":"Internal Server Error"}""")

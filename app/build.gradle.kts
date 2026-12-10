@@ -32,8 +32,8 @@ android {
         applicationId = "com.onlinechallenges.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "1.6.12"
+        versionCode = 26
+        versionName = "1.6.13"
         buildConfigField("String", "SYNC_WORKER_URL", "\"$syncWorkerUrl\"")
         buildConfigField("String", "SYNC_WORKER_KEY", "\"$syncWorkerKey\"")
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
