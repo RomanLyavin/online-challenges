@@ -4,6 +4,21 @@ export function participantName(user) {
   return String(user?.user_metadata?.display_name || '').trim().slice(0, 120) || DEFAULT_NAME
 }
 
+export function challengeParticipationState(challenge, participation, sessionUser, ownCode = '') {
+  const joinedWeb = (participation || []).filter((item) => item?.challenge_id === challenge?.id)
+  const joinedWebForUser = Boolean(sessionUser?.id && joinedWeb.some((item) => item.user_id === sessionUser.id))
+  const androidParticipant = Boolean(ownCode && (challenge?.participants || []).some((participant) => participant.code === ownCode))
+  const isParticipant = androidParticipant || joinedWebForUser
+  return {
+    joinedWeb,
+    joinedWebForUser,
+    androidParticipant,
+    isParticipant,
+    isJoined: isParticipant,
+    canLeave: joinedWebForUser
+  }
+}
+
 export async function loadParticipation(client, { includeUserId = false } = {}) {
   if (!client) return []
   const select = includeUserId ? 'challenge_id,user_id,user_name' : 'challenge_id,user_name'
