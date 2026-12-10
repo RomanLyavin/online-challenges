@@ -9,6 +9,7 @@ import {
 } from './lib/auth.js'
 import { REACTIONS, checkInId, loadReactions, toggleReaction } from './lib/reactions.js'
 import {
+  challengeParticipationState,
   joinChallenge,
   leaveChallenge,
   loadChartColors,
@@ -17,6 +18,7 @@ import {
   saveChartColor
 } from './lib/participation.js'
 import { participantPointsByDay } from './lib/participantPoints.js'
+import { CHALLENGE_FILTERS, CHALLENGE_SORT_DIRECTIONS, filterAndSortChallenges } from './lib/challengeFilters.js'
 import ChallengeCheckInPanel from './ChallengeCheckInPanel.jsx'
 import BugReportDialog from './BugReportDialog.jsx'
 import { BUG_REPORT_TEXTS as BUG_REPORT_TEXT } from './lib/bugReportTexts.js'
@@ -139,7 +141,7 @@ function App() {
 
   useEffect(() => {
     refreshParticipation()
-  }, [refreshParticipation, session?.user?.id])
+  }, [refreshParticipation, session?.user?.id, route])
 
   useEffect(() => {
     if (!supabase) return
@@ -388,6 +390,7 @@ function App() {
               onJoin={join}
               onLeave={leave}
               chartColors={renderedChartColors}
+              detail
             />
           </section>
         )}
@@ -465,20 +468,12 @@ function App() {
 
 function HomeView({ standings, checkIns, summary, participation, participationTableMissing, sessionUser, onReact, onJoin, onLeave, onOpen, chartColors, onAccount }) {
   const [challengeFilter, setChallengeFilter] = useState('all')
+  const [sortDirection, setSortDirection] = useState('ascending')
   if (!standings) return <Loading />
   const users = [...(standings.users || [])].sort((a, b) => number(b.points) - number(a.points)).slice(0, 10)
   const totals = standings.totals || {}
   const totalPoints = (standings.users || []).reduce((sum, user) => sum + number(user.points), 0)
-  const challengeFilters = [
-    { id: 'all', label: 'Все' },
-    { id: 'active', label: 'Идут сейчас' },
-    { id: 'finished', label: 'Завершены' }
-  ]
-  const challenges = (standings.challenges || []).filter((challenge) => {
-    if (challengeFilter === 'active') return challenge.status === 'ACTIVE'
-    if (challengeFilter === 'finished') return challenge.status === 'FINISHED'
-    return true
-  })
+  const challenges = filterAndSortChallenges(standings.challenges || [], challengeFilter, sortDirection)
 
   return (
     <>
@@ -518,17 +513,27 @@ function HomeView({ standings, checkIns, summary, participation, participationTa
 
       <section>
         <SectionTitle title="Челленджи" subtitle="Открытые и приватные" />
-        <div className="filter-row" role="group" aria-label="Отбор челленджей">
-          {challengeFilters.map((filter) => (
-            <button
-              key={filter.id}
-              type="button"
-              className={challengeFilter === filter.id ? 'filter-button active' : 'filter-button'}
-              onClick={() => setChallengeFilter(filter.id)}
-            >
-              {filter.label}
-            </button>
-          ))}
+        <div className="challenge-controls">
+          <div className="filter-row" role="group" aria-label="Отбор челленджей">
+            {CHALLENGE_FILTERS.map((filter) => (
+              <button
+                key={filter.id}
+                type="button"
+                className={challengeFilter === filter.id ? 'filter-button active' : 'filter-button'}
+                onClick={() => setChallengeFilter(filter.id)}
+              >
+                {filter.label}
+              </button>
+            ))}
+          </div>
+          <label className="sort-control" title="Сортировка по дате окончания">
+            Сортировка
+            <select value={sortDirection} onChange={(event) => setSortDirection(event.target.value)} aria-label="Сортировка по возрастанию или убыванию">
+              {CHALLENGE_SORT_DIRECTIONS.map((direction) => (
+                <option key={direction.id} value={direction.id}>{direction.label}</option>
+              ))}
+            </select>
+          </label>
         </div>
         <div className="challenge-grid">
           {challenges.map((challenge) => (
@@ -653,16 +658,16 @@ function ParticipantPointsChart({ challenge, chartColors = {} }) {
   )
 }
 
-function ChallengeCard({ challenge, summary, participation, participationTableMissing, sessionUser, onReact, onJoin, onLeave, onOpen, chartColors = {} }) {
+function ChallengeCard({ challenge, summary, participation, participationTableMissing, sessionUser, onReact, onJoin, onLeave, onOpen, chartColors = {}, detail = false }) {
   const isPrivate = challenge.visibility === 'PRIVATE'
-  const joinedWeb = (participation || []).filter((item) => item.challenge_id === challenge.id)
-  const isJoined = Boolean(sessionUser && joinedWeb.some((item) => item.user_id === sessionUser.id))
-  const participantCount = (challenge.participantCount ?? (challenge.participants || []).length) + joinedWeb.length
   const ownCode = profileFromUser(sessionUser).code
-  const isParticipant = Boolean(
-    (challenge.participants || []).some((participant) => participant.code === ownCode) ||
-    (sessionUser && joinedWeb.some((item) => item.user_id === sessionUser.id))
-  )
+  const {
+    joinedWeb,
+    canLeave,
+    isJoined,
+    isParticipant
+  } = challengeParticipationState(challenge, participation, sessionUser, ownCode)
+  const participantCount = (challenge.participantCount ?? (challenge.participants || []).length) + joinedWeb.length
   const checkInOpen = isCheckInOpen(challenge)
   const [showChart, setShowChart] = useState(() => readChartVisible(challenge.id))
   const setChartVisible = (visible) => {
@@ -693,7 +698,7 @@ function ChallengeCard({ challenge, summary, participation, participationTableMi
           ) : isJoined ? (
             <>
               <span className="chip">Вы участвуете</span>
-              <button className="text-button" type="button" onClick={() => onLeave(challenge.id)}>Выйти</button>
+              {canLeave && <button className="text-button" type="button" onClick={() => onLeave(challenge.id)}>Выйти</button>}
             </>
           ) : (
             <button className="secondary-button" type="button" onClick={() => onJoin(challenge.id)}>
@@ -719,12 +724,14 @@ function ChallengeCard({ challenge, summary, participation, participationTableMi
               <span key={entry.code}>{entry.medal} {entry.name} · {formatNumber(entry.points)}</span>
             ))}
           </div>
-          <ChallengeCheckInPanel
-            challenge={challenge}
-            sessionUser={sessionUser}
-            isParticipant={isParticipant}
-            checkInOpen={checkInOpen}
-          />
+          {detail && (
+            <ChallengeCheckInPanel
+              challenge={challenge}
+              sessionUser={sessionUser}
+              isParticipant={isParticipant}
+              checkInOpen={checkInOpen}
+            />
+          )}
           <label className="participant-chart-toggle">
             <input type="checkbox" checked={showChart} onChange={(event) => setChartVisible(event.target.checked)} />
             Показывать график

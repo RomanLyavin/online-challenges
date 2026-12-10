@@ -1,5 +1,5 @@
 ﻿import { describe, expect, it, vi } from 'vitest'
-import { joinChallenge, leaveChallenge, loadParticipation, participantName } from './participation.js'
+import { challengeParticipationState, joinChallenge, leaveChallenge, loadParticipation, participantName } from './participation.js'
 
 function fakeClient(result = { data: [], error: null }) {
   const builder = {
@@ -47,6 +47,56 @@ describe('participation helpers', () => {
     expect(builder.delete).toHaveBeenCalled()
     expect(builder.eq).toHaveBeenNthCalledWith(1, 'challenge_id', 'ch-1')
     expect(builder.eq).toHaveBeenNthCalledWith(2, 'user_id', 'u-1')
+  })
+
+  it('shows joined state after join + reload + return, not only inside challenge', async () => {
+    let rows = []
+    const builder = {
+      upsert(payload) { rows = [payload]; return Promise.resolve({ error: null }) },
+      select(columns) { builder.selected = columns; return Promise.resolve({ data: rows, error: null }) },
+      delete() { return builder },
+      eq(column, value) { if (column === 'challenge_id') rows = rows.filter((row) => row.challenge_id !== value); return builder },
+      then(resolve, reject) { return Promise.resolve({ data: rows, error: null }).then(resolve, reject) }
+    }
+    const client = { from: () => builder }
+    const challenge = { id: 'ch-1', participants: [] }
+    const sessionUser = { id: 'u-1' }
+
+    expect(challengeParticipationState(challenge, [], sessionUser).isJoined).toBe(false)
+    await joinChallenge(client, sessionUser.id, 'Аня', challenge.id)
+
+    const reloaded = await loadParticipation(client, { includeUserId: true })
+    const homeState = challengeParticipationState(challenge, reloaded, sessionUser)
+    const detailState = challengeParticipationState(challenge, reloaded, sessionUser)
+    expect(homeState.isJoined).toBe(true)
+    expect(detailState.isJoined).toBe(true)
+    expect(detailState.canLeave).toBe(true)
+    expect(homeState.joinedWeb[0]).toMatchObject({ challenge_id: 'ch-1', user_id: 'u-1' })
+
+    await leaveChallenge(client, sessionUser.id, challenge.id)
+    // This fake removes by challenge; verify helper no longer marks joined with empty server rows.
+    expect(challengeParticipationState(challenge, [], sessionUser).isJoined).toBe(false)
+  })
+
+  it('recognizes Android-participant without a separate web row and rejects malformed rows', () => {
+    const challenge = { id: 'ch-1', participants: [{ code: 'U-ME' }, { code: 'U-OTHER' }] }
+    const sessionUser = { id: 'u-1' }
+
+    expect(challengeParticipationState(challenge, [], sessionUser, 'U-ME').isJoined).toBe(true)
+    expect(challengeParticipationState(challenge, [], sessionUser, 'U-ME').canLeave).toBe(false)
+    expect(challengeParticipationState(challenge, [], sessionUser, 'U-ME').isParticipant).toBe(true)
+    expect(challengeParticipationState(challenge, [null, {}, { challenge_id: 'ch-1' }], sessionUser).isJoined).toBe(false)
+    expect(challengeParticipationState(challenge, [{ challenge_id: 'ch-1', user_id: 'someone-else' }], sessionUser).isJoined).toBe(false)
+  })
+
+  it('failed join leaves no joined state and failed reload does not invent participation', async () => {
+    const failedUpsert = fakeClient()
+    failedUpsert.builder.upsert = vi.fn(() => Promise.resolve({ error: { message: 'RLS denied' } }))
+    await expect(joinChallenge(failedUpsert.client, 'u-1', 'Аня', 'ch-1')).rejects.toMatchObject({ message: 'RLS denied' })
+    expect(challengeParticipationState({ id: 'ch-1' }, [], { id: 'u-1' }).isJoined).toBe(false)
+
+    const failedLoad = fakeClient({ data: [], error: { message: 'network' } })
+    await expect(loadParticipation(failedLoad.client, { includeUserId: true })).rejects.toMatchObject({ message: 'network' })
   })
 
   it('reads only display_name from user metadata', () => {
