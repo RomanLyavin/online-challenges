@@ -231,6 +231,24 @@ class GitHubClient(private val config: GitHubConfig) : RemoteStorage {
     }
 }
 
+/** Транспорт синхронизации: прямой GitHub предпочтителен, Worker — запасной путь. */
+enum class SyncBackend(val label: String) {
+    Direct("GitHubClient/direct"),
+    Worker("SyncWorkerStorage/CloudflareWorker")
+}
+
+/**
+ * Сохранённый GitHub-токен важнее Worker: прямой api.github.com работает без
+ * VPN и без workers.dev, а Worker остаётся для сборок без пользовательского токена.
+ */
+fun syncBackendFor(config: GitHubConfig): SyncBackend = when {
+    config.token.isNotBlank() -> SyncBackend.Direct
+    config.workerConfigured -> SyncBackend.Worker
+    else -> SyncBackend.Direct
+}
+
 /** Выбор транспорта для синхронизации. */
-fun remoteStorageFor(config: GitHubConfig): RemoteStorage =
-    if (config.workerConfigured) SyncWorkerStorage(config) else GitHubClient(config)
+fun remoteStorageFor(config: GitHubConfig): RemoteStorage = when (syncBackendFor(config)) {
+    SyncBackend.Direct -> GitHubClient(config)
+    SyncBackend.Worker -> SyncWorkerStorage(config)
+}

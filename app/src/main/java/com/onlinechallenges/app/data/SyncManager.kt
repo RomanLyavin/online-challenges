@@ -82,8 +82,7 @@ class SyncManager(
         }
     }
 
-    private fun backendName(config: GitHubConfig): String =
-        if (config.workerConfigured) "SyncWorkerStorage/CloudflareWorker" else "GitHubClient/direct"
+    private fun backendName(config: GitHubConfig): String = syncBackendFor(config).label
 
     private data class RemoteData(
         val challenges: List<Challenge>,

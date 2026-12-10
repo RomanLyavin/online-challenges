@@ -55,6 +55,7 @@ import com.onlinechallenges.app.data.isoNow
 import com.onlinechallenges.app.data.parseDate
 import com.onlinechallenges.app.data.parseDateOrNull
 import com.onlinechallenges.app.data.remoteStorageFor
+import com.onlinechallenges.app.data.syncBackendFor
 import com.onlinechallenges.app.update.ApkVerifier
 import com.onlinechallenges.app.update.GitHubRelease
 import com.onlinechallenges.app.update.GitHubUpdate
@@ -1439,7 +1440,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             SyncDiagnosticLog.clear()
             SyncDiagnosticLog.event(
                 "TEST_CONNECTION_START",
-                "backend=${if (current.workerConfigured) "SyncWorkerStorage/CloudflareWorker" else "GitHubClient/direct"} " +
+                "backend=${syncBackendFor(current).label} " +
                     "workerConfigured=${current.workerConfigured} directToken=${current.token.isNotBlank()}"
             )
             syncState.value = syncState.value.copy(running = true, message = "Проверяем подключение…", error = false)
