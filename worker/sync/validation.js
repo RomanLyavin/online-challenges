@@ -9,6 +9,7 @@ const JSON_PATHS = [
   /^data\/checkins\.json$/,
   /^data\/confirmations\.json$/,
   /^data\/standings\.json$/,
+  /^data\/v2\/index\.json$/,
   /^data\/v2\/(challenges|profiles|checkIns|confirmations)\/[A-Za-z0-9._-]+\.json$/
 ];
 
