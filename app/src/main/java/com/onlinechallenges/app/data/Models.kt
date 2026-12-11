@@ -191,6 +191,10 @@ data class Medal(
     }
 }
 
+const val DEFAULT_CHART_COLOR = "#2563eb"
+
+private val chartColorRegex = Regex("^#[0-9a-f]{6}$")
+
 data class Profile(
     val code: String,
     val name: String,
@@ -206,7 +210,9 @@ data class Profile(
     val provider: String = "local",
     val supabaseUserId: String = "",
     /** Новый email ожидает подтверждения по ссылке из письма. */
-    val pendingEmail: String = ""
+    val pendingEmail: String = "",
+    /** Цвет линии участника в графиках, `#RRGGBB`. */
+    val chartColor: String = DEFAULT_CHART_COLOR
 ) {
     val isComplete: Boolean
         get() = name.isNotBlank() && birthDate.isNotBlank() && gender != Gender.UNSPECIFIED
@@ -235,6 +241,7 @@ data class Profile(
         .put("provider", provider)
         .put("supabaseUserId", supabaseUserId)
         .put("pendingEmail", pendingEmail)
+        .put("chartColor", chartColor)
 
     /** В общие данные попадает только хэш email, сам адрес — никогда. */
     fun toSyncJson(): JSONObject = JSONObject()
@@ -245,6 +252,7 @@ data class Profile(
         .put("avatarRepoPath", avatarRepoPath ?: JSONObject.NULL)
         .put("medals", JSONArray(medals.map { it.toJson() }))
         .put("updatedAt", updatedAt)
+        .put("chartColor", chartColor)
         .put(
             "emailHash",
             if (emailHash.isNotBlank()) emailHash
@@ -267,7 +275,11 @@ data class Profile(
             emailHash = json.optString("emailHash", ""),
             provider = json.optString("provider", "local"),
             supabaseUserId = json.optString("supabaseUserId", ""),
-            pendingEmail = json.optString("pendingEmail", "")
+            pendingEmail = json.optString("pendingEmail", ""),
+            chartColor = json.optString("chartColor", DEFAULT_CHART_COLOR)
+                .trim()
+                .lowercase()
+                .takeIf { chartColorRegex.matches(it) } ?: DEFAULT_CHART_COLOR
         )
     }
 }

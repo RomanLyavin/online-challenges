@@ -7,11 +7,11 @@
 
 Актуально на 10.12.2026:
 
-- Android: `1.6.14` (`versionCode 27`), пакет `com.onlinechallenges.app`;
-- сайт: версия `1.6.14` (версия сайта всегда совпадает с версией Android —
+- Android: `1.6.15` (`versionCode 28`), пакет `com.onlinechallenges.app`;
+- сайт: версия `1.6.15` (версия сайта всегда совпадает с версией Android —
   правило проекта: версия сайта обновляется после каждого обновления версии
   приложения на Android);
-- опубликованный APK: `OnlineChallenges-1.6.14.apk`;
+- опубликованный APK: `OnlineChallenges-1.6.15.apk`;
 - репозиторий: <https://github.com/RomanLyavin/online-challenges>;
 - сайт: <https://romanlyavin.github.io/online-challenges/>.
 
@@ -461,7 +461,7 @@ legacy-путь. Legacy-файлы обновляются только при и
 ### 5.1. Технологии и сборка
 
 - React 19.3.1 + Vite 8.4.0, Supabase JS 2.119.2.
-- Версия сайта: `APP_VERSION = '1.6.14'`, `package.json` — `1.6.14`.
+- Версия сайта: `APP_VERSION = '1.6.15'`, `package.json` — `1.6.15`.
 - Сборка: `npm ci && npm run build` в `web/`, результат — `web/dist`.
 - Сайт статический; серверной части нет. Все динамические функции — Supabase.
 - Тема светлая/тёмная хранится в `localStorage` (`online-challenges-theme`).
@@ -733,25 +733,47 @@ legacy-путь. Legacy-файлы обновляются только при и
 
 ## 12. График баллов участников
 
-- На карточках общих челленджей и на странице конкретного челленджа
-  (`#challenge/<id>`) на сайте показывается небольшой SVG-график.
+- **Android `ChallengeDetailScreen`** показывает небольшой Canvas-график;
+  **web** показывает SVG-график на карточках общих челленджей и странице
+  конкретного челленджа (`#challenge/<id>`).
 - На оси дней по каждому дню из доступных отметок для каждого из первых
   5 участников показываются его баллы; легенда различает участников.
-- Источник — `challenge.recent[]`: для каждой отметки считаются элементы
+- Android pure `participantPointsByDay`: per check-in результат считается
+  закрытым, если `actual >= target`, есть подходящее фото/видео
+  (`ChallengeEngine.validProofs`) или активное `PeerConfirmation`; пустые,
+  malformed и invalid-calendar check-ins безопасно игнорируются.
+- Web source — `challenge.recent[]`: для каждой отметки считаются элементы
   `results` с `completed: true`; участники берутся из `challenge.participants[]`.
 - Переключатель «Показывать график» доступен на странице челленджа и карточке;
-  по умолчанию график включён. Состояние для каждого челленджа хранится
-  локально (`online-challenges-chart-visible:<id>`); `false` скрывает график.
-- В настройках профиля пользователь может простым `<input type="color">` выбрать
-  свой цвет. Цвет `#RRGGBB`, по умолчанию `#2563eb`, сохраняется в
-  `auth.users.user_metadata.chart_color` и `participant_settings` (`user_id`,
-  `participant_code`, `chart_color`). Линии, точки и легенда участника с
-  пользовательским цветом используют его; остальные получают fallback-палитру.
-  Некорректный цвет не применяется.
+  по умолчанию график включён. Android `rememberSaveable(challenge.id)`;
+  web `localStorage` `online-challenges-chart-visible:<id>`; `false` скрывает
+  график; состояние per challenge.
+- Пользователь может выбрать свой `#RRGGBB` цвет. По умолчанию `#2563eb`.
+  Android `Profile.chartColor`, простой `ChartColorChoice` (presets + `#RRGGBB`),
+  `normalizeChartColor`, `isValidChartColor`; цвет сохраняется в profile `toJson`
+  и `toSyncJson`. Web `<input type="color">`, `participant_settings`
+  (`user_id`, `participant_code`, `chart_color`), `auth.users.user_metadata`.
+  Линии, точки и легенда участника с пользовательским цветом используют его;
+  остальные получают fallback `CHART_COLORS`. Некорректный цвет не применяется.
+- Android→web `participant_settings` cross-publishing не подразумевается:
+  Android `chartColor` синхронизируется в Android profiles; web-цвет хранится
+  отдельно в Supabase `participant_settings`, если migration
+  `20261210170000_challenge_checkins.sql` применена.
 - Если отметок нет, график не показывается, но переключатель остаётся.
-  Приватные челленджи не получают публичные данные для графика.
+  Приватные web-челленджи не получают публичные данные; Android-private
+  доступен участникам с `hasAccess`.
 
-## 13. Проверка релиза `1.6.14`
+## 13. Проверка релиза `1.6.15`
+
+- Artifact: `OnlineChallenges-1.6.15.apk`; Android `1.6.15`, `versionCode 28`;
+  подпись release keystore; version + zipalign checks.
+- Web + Android version `1.6.15`; no additional scope restrictions.
+- Размер: `10 760 440` байт; SHA-256:
+  `163B68BB9B89F95ED98B0C7A3BD0D8F9AE13CBC6DE65F885411E90EF7F6F9704`.
+- Проверено: `apksigner`; `aapt2`; `zipalign`; version `1.6.15 (28)`;
+  certificate SHA-256 `9fc6a9cf0ca53fbb668b21f6986ebec27c929a29975903d8169308aa08aee2d8`.
+
+## 14. Проверка релиза `1.6.14`
 
 - Artifact: `OnlineChallenges-1.6.14.apk`; Android `1.6.14`, `versionCode 27`;
   подпись release keystore; zipalign passed.

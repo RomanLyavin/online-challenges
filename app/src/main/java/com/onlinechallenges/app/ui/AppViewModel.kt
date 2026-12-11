@@ -798,10 +798,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Сохраняет профиль и, если почта изменилась, обновляет её в Supabase. */
-    fun saveProfile(name: String, birthDate: String, gender: Gender, emailInput: String): String? {
+    fun saveProfile(name: String, birthDate: String, gender: Gender, emailInput: String, chartColor: String): String? {
         val current = currentProfile() ?: return "Профиль не найден"
         val normalized = EmailHasher.normalize(emailInput)
         if (!AuthManager.isEmailValid(normalized)) return "Введите корректный email"
+        val normalizedChartColor = chartColor.trim().lowercase()
+        if (!isValidChartColor(normalizedChartColor)) return "Цвет графика: #RRGGBB"
         val state = repository.snapshot()
         if (!normalized.equals(current.email, ignoreCase = true) &&
             AuthRules.emailAlreadyKnown(normalized, state.accounts, state.profiles, current.code)
@@ -819,7 +821,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 avatarLocalPath = avatar,
                 email = if (pendingEmail.isBlank()) normalized else null,
                 emailHash = if (pendingEmail.isBlank()) EmailHasher.hash(normalized) else null,
-                emailPending = pendingEmail
+                emailPending = pendingEmail,
+                chartColor = normalizedChartColor
             )
             if (result is AuthResult.Error) {
                 authError.value = result.message

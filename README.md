@@ -9,7 +9,7 @@ Android-приложение и публичный сайт для челлен�
 места.
 
 - Сайт: <https://romanlyavin.github.io/online-challenges/>
-- APK: [OnlineChallenges-1.6.14.apk](OnlineChallenges-1.6.14.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
+- APK: [OnlineChallenges-1.6.15.apk](OnlineChallenges-1.6.15.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
 - Пакет: `com.onlinechallenges.app`
 - Минимальная версия Android: 8.0 (API 26), целевая — API 35
 - Спецификация проекта: [spec.md](spec.md)
@@ -285,6 +285,14 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 
 Готовый APK: `app\build\outputs\apk\release\app-release.apk`.
 
+## Изменения 1.6.15
+
+- График баллов участников по дням добавлен в Android для до 5 участников.
+- Пользователь может выбрать свой цвет графика `#RRGGBB` или один из цветов;
+  цвет участника сохраняется и применяется в графике.
+- Переключатель «Показывать график» для каждого челленджа, по умолчанию включён.
+- Android + web version `1.6.15`.
+
 ## Изменения 1.6.14
 
 - Оптимизация синхронизации данных.
@@ -546,6 +554,28 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 - Повторный ввод кода приглашения больше не перезаписывает данные челленджа.
 - Организатор может изменить дату окончания и удалить челлендж.
 - Удалённые челленджи и их отметки не возвращаются при синхронизации.
+
+## Проверка APK 1.6.15
+
+- Имя файла: `OnlineChallenges-1.6.15.apk`
+- Пакет: `com.onlinechallenges.app`
+- Версия: `1.6.15 (28)`
+- Размер: 10 760 440 байт
+- SHA-256: `163B68BB9B89F95ED98B0C7A3BD0D8F9AE13CBC6DE65F885411E90EF7F6F9704`
+- Сертификат подписи: совпадает с релизом 1.2.0 и новее (SHA-256 сертификата:
+  `9fc6a9cf0ca53fbb668b21f6986ebec27c929a29975903d8169308aa08aee2d8`)
+
+Проверка:
+
+```powershell
+$apk = "E:\Ai\OpenCode\Online-Challenges\online-challenges\OnlineChallenges-1.6.15.apk"
+& "E:\Ai\OpenCode_APK\.tools\android-sdk\build-tools\35.0.0\apksigner.bat" verify --verbose --print-certs $apk
+& "E:\Ai\OpenCode_APK\.tools\android-sdk\build-tools\35.0.0\aapt2.exe" dump badging $apk | Select-String "^package:|^application-label|versionCode|versionName"
+(Get-FileHash -Algorithm SHA256 -LiteralPath $apk).Hash
+```
+
+Ожидаемый результат: `Verifies`, `versionName='1.6.15'`, `versionCode='28'`,
+сертификат тот же, SHA-256 совпадает со значением выше.
 
 ## Проверка APK 1.6.14
 

@@ -65,6 +65,7 @@ import com.onlinechallenges.app.data.ReactionSummary
 import com.onlinechallenges.app.data.ReactionType
 import com.onlinechallenges.app.ui.ActivityIcon
 import com.onlinechallenges.app.ui.AppViewModel
+import com.onlinechallenges.app.ui.ChallengeParticipantPointsChart
 import com.onlinechallenges.app.ui.DemoBadge
 import com.onlinechallenges.app.ui.DateField
 import com.onlinechallenges.app.ui.EmptyState
@@ -373,6 +374,17 @@ fun ChallengeDetailScreen(vm: AppViewModel, challengeId: String) {
                     scores = scores,
                     finished = status == ChallengeStatus.FINISHED,
                     avatarModel = { vm.avatarModel(it) }
+                )
+            }
+        }
+        item {
+            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                ChallengeParticipantPointsChart(
+                    challenge = challenge,
+                    checkIns = data.checkIns,
+                    profiles = data.profiles,
+                    confirmations = data.confirmations,
+                    today = today
                 )
             }
         }

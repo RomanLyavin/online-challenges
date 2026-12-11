@@ -278,7 +278,8 @@ class AuthManager(private val repo: AppRepository) {
         avatarLocalPath: String? = null,
         email: String? = null,
         emailHash: String? = null,
-        emailPending: String? = null
+        emailPending: String? = null,
+        chartColor: String? = null
     ): AuthResult {
         val state = repo.snapshot()
         val current = state.currentProfile() ?: return AuthResult.Error("Профиль не найден")
@@ -300,7 +301,8 @@ class AuthManager(private val repo: AppRepository) {
             emailHash = emailHash ?: current.emailHash.ifBlank {
                 normalizedEmail?.let { EmailHasher.hash(it) } ?: ""
             },
-            pendingEmail = emailPending ?: current.pendingEmail
+            pendingEmail = emailPending ?: current.pendingEmail,
+            chartColor = chartColor ?: current.chartColor
         )
         repo.update { currentState ->
             val accounts = if (normalizedEmail != null && !normalizedEmail.equals(current.email, ignoreCase = true)) {
