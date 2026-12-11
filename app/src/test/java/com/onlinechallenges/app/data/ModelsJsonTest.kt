@@ -70,6 +70,14 @@ class ModelsJsonTest {
     }
 
     @Test
+    fun `string null email hash is not synced as a real value`() {
+        val profile = Profile.fromJson(JSONObject("""{"code":"U-ABC123","emailHash":"null"}"""))
+
+        assertEquals("", profile.emailHash)
+        assertTrue(profile.toSyncJson().isNull("emailHash") || profile.toSyncJson().optString("emailHash").isBlank())
+    }
+
+    @Test
     fun `check-in keeps results and attachments`() {
         val checkIn = CheckIn(
             id = "ci-1",

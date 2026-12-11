@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
         vm.handleAuthIntent(intent)
         setContent {
             OnlineChallengesTheme {
-                AppRoot(vm)
+                AppRoot(vm, onClose = { finish() })
             }
         }
     }

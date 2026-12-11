@@ -85,6 +85,9 @@ class AppRepository(val context: Context) {
     private val store = LocalStore(context)
     private val _data = MutableStateFlow(store.load())
     val data: StateFlow<AppData> = _data.asStateFlow()
+    private val preferences = context.getSharedPreferences(DemoData.PREFS, Context.MODE_PRIVATE)
+    private val _hasUnsyncedChanges = MutableStateFlow(preferences.getBoolean(KEY_HAS_UNSYNCED_CHANGES, false))
+    val hasUnsyncedChanges: StateFlow<Boolean> = _hasUnsyncedChanges.asStateFlow()
     private val writeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     @Volatile private var pendingWrite: java.util.concurrent.Future<*>? = null
 
@@ -100,16 +103,43 @@ class AppRepository(val context: Context) {
 
     @Synchronized
     fun update(transform: (AppData) -> AppData): AppData {
-        val updated = transform(_data.value)
+        val previous = _data.value
+        val updated = transform(previous)
         _data.value = updated
+        if (syncedContentChanged(previous, updated)) markUnsyncedChanges()
         enqueueSave(updated)
         return updated
     }
 
     @Synchronized
     fun replace(updated: AppData) {
+        val previous = _data.value
         _data.value = updated
+        if (syncedContentChanged(previous, updated)) markUnsyncedChanges()
         enqueueSave(updated)
+    }
+
+    @Synchronized
+    fun clearUnsyncedChanges() {
+        _hasUnsyncedChanges.value = false
+        preferences.edit().putBoolean(KEY_HAS_UNSYNCED_CHANGES, false).apply()
+    }
+
+    private fun markUnsyncedChanges() {
+        _hasUnsyncedChanges.value = true
+        preferences.edit().putBoolean(KEY_HAS_UNSYNCED_CHANGES, true).apply()
+    }
+
+    private fun syncedContentChanged(previous: AppData, updated: AppData): Boolean =
+        previous.profiles != updated.profiles ||
+            previous.activities != updated.activities ||
+            previous.challenges != updated.challenges ||
+            previous.checkIns != updated.checkIns ||
+            previous.confirmations != updated.confirmations ||
+            previous.deletedChallengeIds != updated.deletedChallengeIds
+
+    companion object {
+        private const val KEY_HAS_UNSYNCED_CHANGES = "has_unsynced_changes"
     }
 
     @Synchronized

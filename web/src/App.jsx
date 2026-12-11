@@ -17,14 +17,25 @@ import {
   participantName,
   saveChartColor
 } from './lib/participation.js'
-import { participantPointsByDay } from './lib/participantPoints.js'
-import { CHALLENGE_FILTERS, CHALLENGE_SORT_DIRECTIONS, filterAndSortChallenges } from './lib/challengeFilters.js'
+import {
+  CHART_COLORS,
+  DEFAULT_CHART_COLOR,
+  normalizeChartColor,
+  participantPointsByDay
+} from './lib/participantPoints.js'
+import {
+  CHALLENGE_FILTERS,
+  CHALLENGE_SORT_DIRECTIONS,
+  filterAndSortChallenges,
+  readChallengeListPreferences,
+  saveChallengeListPreferences
+} from './lib/challengeFilters.js'
 import ChallengeCheckInPanel from './ChallengeCheckInPanel.jsx'
 import BugReportDialog from './BugReportDialog.jsx'
 import { BUG_REPORT_TEXTS as BUG_REPORT_TEXT } from './lib/bugReportTexts.js'
 import donateImage from './assets/donate.jpg'
 
-const APP_VERSION = '1.6.15'
+const APP_VERSION = '1.6.16'
 const SUPPORT_URL = 'https://t.tb.ru/pm_short/AOdA22MAdsS'
 const TABS = [
   { id: 'home', label: 'Главная', icon: '🏠' },
@@ -239,7 +250,7 @@ function App() {
   async function saveProfile() {
     await run(async () => {
       const participantCode = profileDraft.code.trim().toUpperCase()
-      const chartColor = String(profileDraft.chartColor || '#2563eb').toLowerCase()
+      const chartColor = normalizeChartColor(profileDraft.chartColor, DEFAULT_CHART_COLOR)
       const { data, error: updateError } = await supabase.auth.updateUser({
         data: {
           display_name: profileDraft.name.trim(),
@@ -396,6 +407,7 @@ function App() {
         )}
         {!selectedChallenge && tab === 'home' && (
           <HomeView
+            key={session?.user?.id || profileFromUser(session?.user).code || 'anonymous'}
             standings={standings}
             checkIns={checkIns}
             summary={summary}
@@ -426,7 +438,7 @@ function App() {
             setEmailDraft={setEmailDraft}
             newPassword={newPassword}
             setNewPassword={setNewPassword}
-            handlers={{ register, login, changeEmail, saveProfile, savePassword, signOut }}
+            handlers={{ register, login, changeEmail, saveProfile, savePassword, signOut, onBugReport: () => setBugReportOpen(true) }}
           />
         )}
         {tab === 'support' && <SupportView />}
@@ -435,7 +447,6 @@ function App() {
             repoUrl={repoUrl}
             pagesUrl={pagesUrl}
             onSupport={() => navigate('support')}
-            onBugReport={() => setBugReportOpen(true)}
           />
         )}
       </main>
@@ -467,13 +478,48 @@ function App() {
 }
 
 function HomeView({ standings, checkIns, summary, participation, participationTableMissing, sessionUser, onReact, onJoin, onLeave, onOpen, chartColors, onAccount }) {
-  const [challengeFilter, setChallengeFilter] = useState('all')
-  const [sortDirection, setSortDirection] = useState('ascending')
+  const userKey = sessionUser?.id || profileFromUser(sessionUser).code || sessionUser?.email || 'anonymous'
+  const preferencesStorage = typeof window === 'undefined' ? null : window.localStorage
+  const [savedPreferences] = useState(() => readChallengeListPreferences(preferencesStorage, userKey))
+  const [challengeFilter, setChallengeFilter] = useState(savedPreferences.filter || 'active')
+  const [sortDirection, setSortDirection] = useState(savedPreferences.sortDirection)
+  const [favoriteChallengeIds, setFavoriteChallengeIds] = useState(savedPreferences.favoriteChallengeIds)
+  const [filterRestored, setFilterRestored] = useState(savedPreferences.filter !== null)
+  const favoriteIdSet = useMemo(() => new Set(favoriteChallengeIds), [favoriteChallengeIds])
+
+  useEffect(() => {
+    if (filterRestored || !standings) return
+    const hasFavorite = (standings.challenges || []).some((challenge) => challenge && favoriteIdSet.has(challenge.id))
+    setChallengeFilter(hasFavorite ? 'favorites' : 'active')
+    setFilterRestored(true)
+  }, [standings, filterRestored, favoriteIdSet])
+
+  useEffect(() => {
+    if (!filterRestored) return
+    saveChallengeListPreferences(preferencesStorage, userKey, {
+      favoriteChallengeIds,
+      filter: challengeFilter,
+      sortDirection
+    })
+  }, [preferencesStorage, userKey, filterRestored, favoriteChallengeIds, challengeFilter, sortDirection])
+
   if (!standings) return <Loading />
-  const users = [...(standings.users || [])].sort((a, b) => number(b.points) - number(a.points)).slice(0, 10)
+  const users = [...(standings.users || [])]
+    .filter((user) => number(user.points) > 0)
+    .sort((a, b) => number(b.points) - number(a.points))
+    .slice(0, 5)
   const totals = standings.totals || {}
   const totalPoints = (standings.users || []).reduce((sum, user) => sum + number(user.points), 0)
-  const challenges = filterAndSortChallenges(standings.challenges || [], challengeFilter, sortDirection)
+  const challenges = filterAndSortChallenges(standings.challenges || [], challengeFilter, sortDirection, favoriteChallengeIds)
+
+  function toggleFavorite(challengeId, checked) {
+    setFavoriteChallengeIds((current) => {
+      const id = String(challengeId || '')
+      if (!id) return current
+      if (checked) return current.includes(id) ? current : [...current, id]
+      return current.filter((item) => item !== id)
+    })
+  }
 
   return (
     <>
@@ -549,6 +595,8 @@ function HomeView({ standings, checkIns, summary, participation, participationTa
               onLeave={onLeave}
               onOpen={onOpen}
               chartColors={chartColors || {}}
+              favorite={favoriteIdSet.has(challenge.id)}
+              onFavoriteToggle={(checked) => toggleFavorite(challenge.id, checked)}
             />
           ))}
           {!challenges.length && <Empty text="Челленджей по этому отбору нет" />}
@@ -658,7 +706,7 @@ function ParticipantPointsChart({ challenge, chartColors = {} }) {
   )
 }
 
-function ChallengeCard({ challenge, summary, participation, participationTableMissing, sessionUser, onReact, onJoin, onLeave, onOpen, chartColors = {}, detail = false }) {
+function ChallengeCard({ challenge, summary, participation, participationTableMissing, sessionUser, onReact, onJoin, onLeave, onOpen, chartColors = {}, detail = false, favorite = false, onFavoriteToggle = null }) {
   const isPrivate = challenge.visibility === 'PRIVATE'
   const ownCode = profileFromUser(sessionUser).code
   const {
@@ -687,6 +735,19 @@ function ChallengeCard({ challenge, summary, participation, participationTableMi
           {challenge.description && <p>{challenge.description}</p>}
           {challenge.status === 'FINISHED' && isCheckInOpen(challenge) && (
             <small className="muted">Отметки за последний день принимаются до {checkInDeadline(challenge)}.</small>
+          )}
+          {onFavoriteToggle && (
+            <label
+              className="favorite-toggle"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <input
+                type="checkbox"
+                checked={favorite}
+                onChange={(event) => onFavoriteToggle(event.target.checked)}
+              />
+              Избранное
+            </label>
           )}
         </div>
         <b className="points">{formatNumber(participantCount)} уч.</b>
@@ -832,6 +893,71 @@ function CatalogView({ standings }) {
   )
 }
 
+function readableChartTextColor(hexColor) {
+  const hex = String(hexColor || '').replace('#', '')
+  if (!/^[0-9a-f]{6}$/i.test(hex)) return '#111827'
+  const red = parseInt(hex.slice(0, 2), 16) / 255
+  const green = parseInt(hex.slice(2, 4), 16) / 255
+  const blue = parseInt(hex.slice(4, 6), 16) / 255
+  return 0.299 * red + 0.587 * green + 0.114 * blue > 0.55 ? '#111827' : '#ffffff'
+}
+
+function ChartColorChoice({ selectedColor, onColorSelected }) {
+  const current = normalizeChartColor(selectedColor, DEFAULT_CHART_COLOR)
+  const [hexDraft, setHexDraft] = useState(current)
+  useEffect(() => setHexDraft(current), [current])
+
+  const trimmedDraft = hexDraft.trim().toLowerCase()
+  const validDraft = /^#[0-9a-f]{6}$/.test(trimmedDraft)
+  const fieldColor = validDraft ? trimmedDraft : current
+  const invalid = hexDraft.trim().length > 0 && !validDraft
+
+  function chooseColor(color) {
+    const normalized = color.trim().toLowerCase()
+    if (!/^#[0-9a-f]{6}$/.test(normalized)) return
+    setHexDraft(normalized)
+    onColorSelected(normalized)
+  }
+
+  return (
+    <div className="chart-color-choice">
+      <div className="chart-color-presets" aria-label="Предустановленные цвета">
+        {CHART_COLORS.map((color) => (
+          <button
+            key={color}
+            type="button"
+            className={current === color ? 'chart-color-preset active' : 'chart-color-preset'}
+            style={{ backgroundColor: color }}
+            title={color}
+            aria-label={`Выбрать ${color}`}
+            aria-pressed={current === color}
+            onClick={() => chooseColor(color)}
+          />
+        ))}
+      </div>
+      <label className="chart-color-label">Свой цвет #RRGGBB
+        <input
+          type="text"
+          value={hexDraft}
+          placeholder="#RRGGBB"
+          aria-invalid={invalid}
+          style={{
+            backgroundColor: fieldColor,
+            color: readableChartTextColor(fieldColor),
+            borderColor: invalid ? '#dc2626' : undefined
+          }}
+          onChange={(event) => {
+            const input = event.target.value
+            setHexDraft(input)
+            const normalized = input.trim().toLowerCase()
+            if (/^#[0-9a-f]{6}$/.test(normalized)) onColorSelected(normalized)
+          }}
+        />
+      </label>
+    </div>
+  )
+}
+
 function AccountView(props) {
   const {
     session, authReady, mode, setMode, form, updateForm, busy,
@@ -880,14 +1006,15 @@ function AccountView(props) {
         <label>Код участника
           <input value={profileDraft.code} onChange={(event) => setProfileDraft({ ...profileDraft, code: event.target.value.toUpperCase() })} />
         </label>
-        <label className="chart-color-label">Цвет графика
-          <input
-            type="color"
-            value={/^#[0-9a-f]{6}$/i.test(profileDraft.chartColor || '') ? profileDraft.chartColor : '#2563eb'}
-            onChange={(event) => setProfileDraft({ ...profileDraft, chartColor: event.target.value })}
+        <div className="chart-color-section">
+          <span className="chart-color-heading">Цвет графика</span>
+          <ChartColorChoice
+            selectedColor={profileDraft.chartColor || DEFAULT_CHART_COLOR}
+            onColorSelected={(chartColor) => setProfileDraft((current) => ({ ...current, chartColor }))}
           />
-        </label>
+        </div>
         <button className="primary-button" type="button" disabled={busy} onClick={handlers.saveProfile}>Сохранить профиль</button>
+        <button className="secondary-button" type="button" onClick={handlers.onBugReport}>{BUG_REPORT_TEXT.button}</button>
         <hr />
         <h3>Безопасность</h3>
         <label>Новый пароль
@@ -964,7 +1091,7 @@ function SupportView() {
   )
 }
 
-function AboutView({ repoUrl, pagesUrl, onSupport, onBugReport }) {
+function AboutView({ repoUrl, pagesUrl, onSupport }) {
   return (
     <section className="card about-card">
       <span className="chip">Онлайн челленджи</span>
@@ -976,10 +1103,8 @@ function AboutView({ repoUrl, pagesUrl, onSupport, onBugReport }) {
       <h3>Ссылки</h3>
       <div className="link-list">
         <a href={pagesUrl} target="_blank" rel="noreferrer">Сайт</a>
-        <a href={repoUrl} target="_blank" rel="noreferrer">Исходный код</a>
         <a href={`${repoUrl}/releases/latest`} target="_blank" rel="noreferrer">Скачать APK</a>
         <button type="button" onClick={onSupport}>Поддержать проект</button>
-        <button type="button" onClick={onBugReport}>{BUG_REPORT_TEXT.button}</button>
       </div>
       <p className="muted">Версия {APP_VERSION}. Веб-версия всегда соответствует последней публикации.</p>
     </section>

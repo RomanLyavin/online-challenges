@@ -78,6 +78,48 @@ class HomeChallengeGroupsTest {
     }
 
     @Test
+    fun `filters favorites and active replacing finished`() {
+        val challenges = listOf(
+            challenge("favorite-finished", "2026-11-20", start = "2026-11-01"),
+            challenge("favorite-active", "2026-11-30"),
+            challenge("ordinary-active", "2026-11-28")
+        )
+
+        val favorites = filterAndSortChallenges(
+            challenges = challenges,
+            filter = HomeChallengeFilter.FAVORITES,
+            favoriteChallengeIds = setOf("favorite-finished", "favorite-active")
+        )
+        assertEquals(listOf("favorite-finished", "favorite-active"), favorites.map { it.id })
+        assertEquals(HomeChallengeFilter.FAVORITES, parseChallengeFilter("FINISHED"))
+        assertEquals(HomeChallengeFilter.FAVORITES, parseChallengeFilter("favorites"))
+
+        val active = filterAndSortChallenges(challenges, HomeChallengeFilter.ACTIVE, today = today)
+        assertEquals(listOf("ordinary-active", "favorite-active"), active.map { it.id })
+    }
+
+    @Test
+    fun `private first and sorting applies inside private public groups with invalid dates last`() {
+        val challenges = listOf(
+            challenge("public-soon", "2026-11-26"),
+            challenge("private-late", "2026-11-30").copy(visibility = ChallengeVisibility.PRIVATE),
+            challenge("public-late", "2026-12-01"),
+            challenge("private-soon", "2026-11-27").copy(visibility = ChallengeVisibility.PRIVATE),
+            challenge("private-invalid", "not-a-date").copy(visibility = ChallengeVisibility.PRIVATE),
+            challenge("public-invalid", "not-a-date")
+        )
+
+        assertEquals(
+            listOf("private-soon", "private-late", "private-invalid", "public-soon", "public-late", "public-invalid"),
+            filterAndSortChallenges(challenges, earliestFirst = true).map { it.id }
+        )
+        assertEquals(
+            listOf("private-late", "private-soon", "private-invalid", "public-late", "public-soon", "public-invalid"),
+            filterAndSortChallenges(challenges, earliestFirst = false).map { it.id }
+        )
+    }
+
+    @Test
     fun `without profile there are no personal or available challenges`() {
         val groups = groupHomeChallenges(listOf(challenge("active", "2026-11-30")), null, today)
 

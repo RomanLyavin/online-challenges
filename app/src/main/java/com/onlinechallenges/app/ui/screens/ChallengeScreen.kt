@@ -1,5 +1,6 @@
 package com.onlinechallenges.app.ui.screens
 
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +59,7 @@ import com.onlinechallenges.app.data.ChallengeStatus
 import com.onlinechallenges.app.data.canAddCheckIn
 import com.onlinechallenges.app.data.checkInDeadline
 import com.onlinechallenges.app.data.Dates
+import com.onlinechallenges.app.data.DemoData
 import com.onlinechallenges.app.data.ParticipantScore
 import com.onlinechallenges.app.data.PeriodScore
 import com.onlinechallenges.app.data.PeriodState
@@ -139,6 +141,12 @@ fun ChallengeDetailScreen(vm: AppViewModel, challengeId: String) {
     var showDeleteDialog by remember(challenge.id) { mutableStateOf(false) }
     val joined = profile != null && challenge.participantCodes.contains(profile.code)
     val isOrganizer = !challenge.isDemo && challenge.isManagedBy(profile?.code)
+    val preferenceScope = profile?.code ?: "anonymous"
+    val sharedPreferences = remember { context.getSharedPreferences(DemoData.PREFS, Context.MODE_PRIVATE) }
+    val favoritesKey = "challenge_favorites_$preferenceScope"
+    var favoriteChallengeIds by remember(preferenceScope) {
+        mutableStateOf(sharedPreferences.getStringSet(favoritesKey, emptySet()).orEmpty().toSet())
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(bottom = 34.dp)
@@ -248,6 +256,22 @@ fun ChallengeDetailScreen(vm: AppViewModel, challengeId: String) {
         }
         item {
             Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = challenge.id in favoriteChallengeIds,
+                        onCheckedChange = { checked ->
+                            val updated = if (checked) {
+                                favoriteChallengeIds + challenge.id
+                            } else {
+                                favoriteChallengeIds - challenge.id
+                            }
+                            favoriteChallengeIds = updated
+                            sharedPreferences.edit().putStringSet(favoritesKey, updated.toSet()).apply()
+                        }
+                    )
+                    Text("Избранное", style = MaterialTheme.typography.bodyMedium)
+                }
+                Spacer(Modifier.height(6.dp))
                 if (actionError != null) {
                     InfoBanner(text = actionError!!, warning = true)
                     Spacer(Modifier.height(8.dp))

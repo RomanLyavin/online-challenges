@@ -27,6 +27,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -56,7 +57,6 @@ import com.onlinechallenges.app.ui.LinkRow
 import com.onlinechallenges.app.ui.SectionTitle
 import com.onlinechallenges.app.ui.formatTimestamp
 import com.onlinechallenges.app.ui.openUrl
-import com.onlinechallenges.app.update.GitHubUpdate
 import com.onlinechallenges.app.update.UpdateState
 import java.io.File
 
@@ -70,6 +70,7 @@ fun SettingsScreen(vm: AppViewModel) {
     var autoSync by remember(config.autoSync) { mutableStateOf(config.autoSync) }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmClearDemo by remember { mutableStateOf(false) }
+    var showDiagnosticLog by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showSupport by remember { mutableStateOf(false) }
     var showBugReport by remember { mutableStateOf(false) }
@@ -192,52 +193,58 @@ fun SettingsScreen(vm: AppViewModel) {
         Spacer(Modifier.height(18.dp))
         SectionTitle(
             "Диагностика синхронизации",
-            subtitle = "безопасный лог: этапы, path, статус, время, ошибки; без ключей и тел запросов"
+            subtitle = "включите лог, проверьте и при необходимости скопируйте"
         )
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = MaterialTheme.shapes.large
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("sync-log", syncLogText))
-                            Toast.makeText(context, "Лог скопирован", Toast.LENGTH_SHORT).show()
-                        },
-                        enabled = syncLogText.isNotBlank(),
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Копировать лог") }
-                    OutlinedButton(
-                        onClick = { SyncDiagnosticLog.clear() },
-                        enabled = syncLogText.isNotBlank(),
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Очистить") }
-                }
-                Spacer(Modifier.height(10.dp))
-                if (syncLogText.isBlank()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = showDiagnosticLog, onCheckedChange = { showDiagnosticLog = it })
+            Text("Показывать лог", style = MaterialTheme.typography.bodyMedium)
+        }
+        if (showDiagnosticLog) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = MaterialTheme.shapes.large
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("sync-log", syncLogText))
+                                Toast.makeText(context, "Лог скопирован", Toast.LENGTH_SHORT).show()
+                            },
+                            enabled = syncLogText.isNotBlank(),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Копировать лог") }
+                        OutlinedButton(
+                            onClick = { SyncDiagnosticLog.clear() },
+                            enabled = syncLogText.isNotBlank(),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Очистить") }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (syncLogText.isBlank()) {
+                        Text(
+                            "Нажмите «Проверить» или «Синхронизировать», чтобы собрать лог.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        SelectionContainer {
+                            Text(
+                                text = syncLogText,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        "Нажмите «Проверить» или «Синхронизировать», чтобы собрать лог.",
+                        "Перед отправкой проверьте, что лог не содержит секреты; ключи не логируются.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                } else {
-                    SelectionContainer {
-                        Text(
-                            text = syncLogText,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Перед отправкой проверьте, что лог не содержит секреты; ключи не логируются.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -341,9 +348,7 @@ fun SettingsScreen(vm: AppViewModel) {
         AboutDialog(
             onDismiss = { showAbout = false },
             onUpdate = { showAbout = false; vm.checkForUpdates() },
-            onEmail = { openUrl(context, "mailto:lyrv@t-inform.ru") },
-            onGitHub = { openUrl(context, GitHubUpdate.REPO_URL) },
-            onBugReport = { showBugReport = true }
+            onEmail = { openUrl(context, "mailto:lyrv@t-inform.ru") }
         )
     }
 

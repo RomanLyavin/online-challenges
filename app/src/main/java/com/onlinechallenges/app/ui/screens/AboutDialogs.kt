@@ -7,7 +7,6 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.onlinechallenges.app.BuildConfig
@@ -46,9 +44,7 @@ import java.io.File
 fun AboutDialog(
     onDismiss: () -> Unit,
     onUpdate: () -> Unit,
-    onEmail: () -> Unit,
-    onGitHub: () -> Unit,
-    onBugReport: () -> Unit
+    onEmail: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -88,17 +84,7 @@ fun AboutDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                TextButton(
-                    onClick = onGitHub,
-                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
-                ) { Text("Репозиторий на GitHub") }
-                TextButton(
-                    onClick = {
-                        onDismiss()
-                        onBugReport()
-                    },
-                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)
-                ) { Text(stringResource(R.string.bug_report_button)) }
+                // Bug report and repository links live on the settings screen.
             }
         },
         confirmButton = {
