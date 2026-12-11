@@ -237,7 +237,16 @@ data class Profile(
         .put("updatedAt", updatedAt)
         .put("isDemo", isDemo)
         .put("email", email)
-        .put("emailHash", emailHash.ifBlank { if (email.isBlank()) "" else EmailHasher.hash(email) })
+        .put(
+            "emailHash",
+            if (emailHash.isNotBlank() && !emailHash.equals("null", ignoreCase = true)) {
+                emailHash
+            } else if (email.isBlank()) {
+                ""
+            } else {
+                EmailHasher.hash(email)
+            }
+        )
         .put("provider", provider)
         .put("supabaseUserId", supabaseUserId)
         .put("pendingEmail", pendingEmail)
@@ -255,7 +264,7 @@ data class Profile(
         .put("chartColor", chartColor)
         .put(
             "emailHash",
-            if (emailHash.isNotBlank()) emailHash
+            if (emailHash.isNotBlank() && !emailHash.equals("null", ignoreCase = true)) emailHash
             else if (email.isNotBlank()) EmailHasher.hash(email)
             else JSONObject.NULL
         )
@@ -272,7 +281,7 @@ data class Profile(
             updatedAt = json.optString("updatedAt", isoNow()),
             isDemo = json.optBoolean("isDemo", false),
             email = json.optString("email", ""),
-            emailHash = json.optString("emailHash", ""),
+            emailHash = json.optString("emailHash", "").takeUnless { it.equals("null", ignoreCase = true) }.orEmpty(),
             provider = json.optString("provider", "local"),
             supabaseUserId = json.optString("supabaseUserId", ""),
             pendingEmail = json.optString("pendingEmail", ""),
@@ -798,7 +807,7 @@ fun challengeGoalId(challengeId: String, activityId: String): String = "$challen
 
 internal fun JSONObject.optStringOrNull(key: String): String? {
     if (!has(key) || isNull(key)) return null
-    return optString(key).takeIf { it.isNotBlank() }
+    return optString(key).takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
 }
 
 internal fun <T> JSONArray?.toList(mapper: (JSONObject) -> T): List<T> {

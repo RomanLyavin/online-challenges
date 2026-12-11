@@ -295,14 +295,15 @@ a { color: var(--brand); }
 .challenge-detail { display: grid; gap: 10px; }
 .participant-chart-toggle { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 13px; }
 .participant-chart-toggle input { width: auto; }
-.chart-color-label input[type="color"] {
-  width: 52px;
-  height: 36px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-}
+.chart-color-choice { display: grid; gap: 8px; }
+.chart-color-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.chart-color-preset { width: 30px; height: 30px; padding: 0; border: 1px solid var(--border); border-radius: 50%; cursor: pointer; }
+.chart-color-preset.active { outline: 2px solid var(--brand); outline-offset: 2px; transform: scale(1.08); }
+.chart-color-section { display: grid; gap: 6px; }
+.chart-color-heading { color: var(--muted); font-size: 13px; }
+.chart-color-label input[type="text"] { width: 100%; }
+.favorite-toggle { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; margin-top: 8px; }
+.favorite-toggle input { width: auto; }
 
 .checkin-panel { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; display: grid; gap: 12px; }
 .checkin-panel h4 { margin: 0; }

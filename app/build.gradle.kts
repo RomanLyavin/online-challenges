@@ -40,8 +40,8 @@ android {
         applicationId = "com.onlinechallenges.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 28
-        versionName = "1.6.15"
+        versionCode = 29
+        versionName = "1.6.16"
         buildConfigField("String", "SYNC_WORKER_URL", "\"$syncWorkerUrl\"")
         buildConfigField("String", "SYNC_WORKER_KEY", "\"$syncWorkerKey\"")
         buildConfigField("String", "GITHUB_TOKEN", buildConfigStringLiteral(embeddedGithubToken))

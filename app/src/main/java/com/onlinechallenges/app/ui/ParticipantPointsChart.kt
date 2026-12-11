@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,7 +47,7 @@ import com.onlinechallenges.app.data.Profile
 import java.time.LocalDate
 
 const val MAX_PARTICIPANTS = 5
-val CHART_COLORS = listOf("#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed")
+val CHART_COLORS = listOf("#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#eab308", "#ec4899")
 
 private val chartColorRegex = Regex("^#[0-9a-f]{6}$")
 
@@ -268,6 +269,8 @@ fun ParticipantPointsChart(chart: ParticipantPointsChartData, modifier: Modifier
 fun ChartColorChoice(selectedColor: String, onColorSelected: (String) -> Unit) {
     var hexDraft by remember(selectedColor) { mutableStateOf(normalizeChartColor(selectedColor)) }
     val current = normalizeChartColor(selectedColor)
+    val fieldColor = chartColorOrFallback(hexDraft.takeIf(::isValidChartColor) ?: current, chartColorOrFallback(current))
+    val contentColor = if (0.299f * fieldColor.red + 0.587f * fieldColor.green + 0.114f * fieldColor.blue > 0.55f) Color.Black else Color.White
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text("Цвет графика", style = MaterialTheme.typography.labelMedium)
@@ -288,14 +291,32 @@ fun ChartColorChoice(selectedColor: String, onColorSelected: (String) -> Unit) {
         OutlinedTextField(
             value = hexDraft,
             onValueChange = { input ->
-                hexDraft = input.take(7)
+                hexDraft = input
                 val normalized = input.trim().lowercase()
                 if (isValidChartColor(normalized)) onColorSelected(normalized)
             },
             label = { Text("Свой цвет #RRGGBB") },
             singleLine = true,
             isError = hexDraft.isNotBlank() && !isValidChartColor(hexDraft),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = fieldColor,
+                focusedContainerColor = fieldColor,
+                errorContainerColor = fieldColor,
+                disabledContainerColor = fieldColor,
+                unfocusedTextColor = contentColor,
+                focusedTextColor = contentColor,
+                errorTextColor = contentColor,
+                disabledTextColor = contentColor,
+                unfocusedLabelColor = contentColor.copy(alpha = 0.78f),
+                focusedLabelColor = contentColor,
+                errorLabelColor = contentColor,
+                disabledLabelColor = contentColor.copy(alpha = 0.78f),
+                unfocusedBorderColor = contentColor.copy(alpha = 0.35f),
+                focusedBorderColor = contentColor,
+                errorBorderColor = contentColor,
+                disabledBorderColor = contentColor.copy(alpha = 0.35f)
+            )
         )
     }
 }

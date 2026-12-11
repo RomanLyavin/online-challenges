@@ -1,6 +1,6 @@
 export const MAX_PARTICIPANTS = 5
 export const DEFAULT_CHART_COLOR = '#2563eb'
-export const CHART_COLORS = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed']
+export const CHART_COLORS = ['#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed', '#eab308', '#ec4899']
 
 export function normalizeChartColor(value, fallback = DEFAULT_CHART_COLOR) {
   const color = String(value || '').trim()

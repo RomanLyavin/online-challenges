@@ -121,6 +121,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val syncManager = SyncManager(repository, syncPrefs)
 
     val data: StateFlow<AppData> = repository.data
+    val hasUnsyncedChanges: StateFlow<Boolean> = repository.hasUnsyncedChanges
     val screenStack = mutableStateListOf<Screen>()
     val config = MutableStateFlow(syncPrefs.load())
     val syncState = MutableStateFlow(
@@ -1535,6 +1536,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------- Синхронизация ----------
 
+    fun shouldPromptSyncOnClose(atRoot: Boolean = true): Boolean =
+        CloseSyncPolicy.shouldPrompt(
+            autoSync = syncPrefs.load().autoSync,
+            hasUnsyncedChanges = repository.hasUnsyncedChanges.value,
+            atRoot = atRoot,
+            syncRunning = syncState.value.running
+        )
+
     fun saveSyncSettings(autoSync: Boolean, workerUrl: String = "", workerKey: String = ""): String? {
         val current = syncPrefs.load()
         syncPrefs.save(
@@ -1592,40 +1601,58 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             uiMessage.value = "Синхронизация не настроена"
             return
         }
-        viewModelScope.launch {
+        viewModelScope.launch { performSync() }
+    }
+
+    /** Close-time sync awaits SyncManager.sync itself; callers must not finish before it returns. */
+    suspend fun syncForClose(): Boolean {
+        if (syncState.value.running) return false
+        val current = syncPrefs.load()
+        if (!current.isConfigured) {
+            syncState.value = syncState.value.copy(message = "Синхронизация не настроена", error = true)
+            uiMessage.value = "Синхронизация не настроена"
+            return false
+        }
+        return performSync()
+    }
+
+    private suspend fun performSync(): Boolean {
+        syncState.value = SyncUiState(
+            running = true,
+            message = "Синхронизация...",
+            error = false,
+            lastSync = syncState.value.lastSync
+        )
+        return try {
+            val summary = withContext(Dispatchers.IO) { syncManager.sync() }
+            config.value = syncPrefs.load()
+            repository.clearUnsyncedChanges()
+            Awards.awardFinishedChallenges(repository)
+            withContext(Dispatchers.IO) { repository.flush() }
             syncState.value = SyncUiState(
-                running = true,
-                message = "Синхронизация...",
-                error = false,
+                running = false,
+                message = buildString {
+                    append("Готово: ${summary.challenges} челленджей, ${summary.checkIns} отметок")
+                    if (summary.uploadedMedia > 0) append(", файлов: ${summary.uploadedMedia}")
+                    if (summary.warnings.isNotEmpty()) append(". Предупреждений: ${summary.warnings.size}")
+                },
+                error = summary.warnings.isNotEmpty(),
+                lastSync = syncPrefs.lastSync()
+            )
+            if (summary.warnings.isNotEmpty()) {
+                uiMessage.value = summary.warnings.first()
+            }
+            true
+        } catch (error: Exception) {
+            syncState.value = SyncUiState(
+                running = false,
+                message = error.message ?: "Ошибка синхронизации",
+                error = true,
                 lastSync = syncState.value.lastSync
             )
-            try {
-                val summary = withContext(Dispatchers.IO) { syncManager.sync() }
-                config.value = syncPrefs.load()
-                syncState.value = SyncUiState(
-                    running = false,
-                    message = buildString {
-                        append("Готово: ${summary.challenges} челленджей, ${summary.checkIns} отметок")
-                        if (summary.uploadedMedia > 0) append(", файлов: ${summary.uploadedMedia}")
-                        if (summary.warnings.isNotEmpty()) append(". Предупреждений: ${summary.warnings.size}")
-                    },
-                    error = summary.warnings.isNotEmpty(),
-                    lastSync = syncPrefs.lastSync()
-                )
-                if (summary.warnings.isNotEmpty()) {
-                    uiMessage.value = summary.warnings.first()
-                }
-                Awards.awardFinishedChallenges(repository)
-            } catch (error: Exception) {
-                syncState.value = SyncUiState(
-                    running = false,
-                    message = error.message ?: "Ошибка синхронизации",
-                    error = true,
-                    lastSync = syncState.value.lastSync
-                )
-            } finally {
-                syncState.value = syncState.value.copy(running = false)
-            }
+            false
+        } finally {
+            syncState.value = syncState.value.copy(running = false)
         }
     }
 
