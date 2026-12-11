@@ -57,12 +57,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.onlinechallenges.app.data.Challenge
 import com.onlinechallenges.app.data.Dates
+import com.onlinechallenges.app.data.DEFAULT_CHART_COLOR
 import com.onlinechallenges.app.data.Gender
 import com.onlinechallenges.app.data.Profile
 import com.onlinechallenges.app.data.SupabaseAuth
 import com.onlinechallenges.app.data.normalizeChallenges
 import com.onlinechallenges.app.ui.AppViewModel
 import com.onlinechallenges.app.ui.ChallengeCard
+import com.onlinechallenges.app.ui.ChartColorChoice
 import com.onlinechallenges.app.ui.DateField
 import com.onlinechallenges.app.ui.EmptyState
 import com.onlinechallenges.app.ui.GenderSelector
@@ -89,6 +91,7 @@ fun SetupProfileScreen(vm: AppViewModel) {
     }
     var gender by remember(profile?.code) { mutableStateOf(profile?.gender ?: Gender.UNSPECIFIED) }
     var email by remember(profile?.email) { mutableStateOf(profile?.email.orEmpty()) }
+    var chartColor by remember(profile?.code) { mutableStateOf(profile?.chartColor ?: DEFAULT_CHART_COLOR) }
     var error by remember { mutableStateOf<String?>(null) }
     val avatarModel = avatarPath?.let { File(it) } ?: vm.avatarModel(profile)
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -168,12 +171,14 @@ fun SetupProfileScreen(vm: AppViewModel) {
         Spacer(Modifier.height(6.dp))
         GenderSelector(selected = gender, onSelect = { gender = it; error = null })
         Spacer(Modifier.height(18.dp))
+        ChartColorChoice(selectedColor = chartColor, onColorSelected = { chartColor = it; error = null })
+        Spacer(Modifier.height(18.dp))
         if (error != null) {
             Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(8.dp))
         }
         Button(
-            onClick = { error = vm.saveProfile(name, birthDate, gender, email) },
+            onClick = { error = vm.saveProfile(name, birthDate, gender, email, chartColor) },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp),
