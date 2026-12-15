@@ -121,6 +121,49 @@ class ParticipantPointsChartTest {
         assertEquals("#123abc", Profile.fromJson(json).chartColor)
     }
 
+    @Test
+    fun `spreads equal chart points so each line stays visible`() {
+        val spread = spreadCollidingChartYs(
+            baseYs = listOf(100f, 100f, 100f),
+            minGap = 8f,
+            minY = 12f,
+            maxY = 152f
+        )
+
+        assertEquals(listOf(92f, 100f, 108f), spread)
+        assertEquals(3, spread.distinct().size)
+    }
+
+    @Test
+    fun `does not move only a single chart point or points with a real gap`() {
+        assertEquals(listOf(40f), spreadCollidingChartYs(listOf(40f), 8f, 0f, 180f))
+        assertEquals(
+            listOf(40f, 80f, 140f),
+            spreadCollidingChartYs(listOf(40f, 80f, 140f), 8f, 0f, 180f)
+        )
+    }
+
+    @Test
+    fun `keeps a spread group inside the plot bounds at both edges`() {
+        val nearZero = spreadCollidingChartYs(
+            baseYs = List(5) { 152f },
+            minGap = 8f,
+            minY = 12f,
+            maxY = 152f
+        )
+        val nearTop = spreadCollidingChartYs(
+            baseYs = List(5) { 12f },
+            minGap = 8f,
+            minY = 12f,
+            maxY = 152f
+        )
+
+        assertTrue(nearZero.all { it in 12f..152f })
+        assertTrue(nearTop.all { it in 12f..152f })
+        assertEquals(5, nearZero.distinct().size)
+        assertEquals(5, nearTop.distinct().size)
+    }
+
     private fun challenge(participants: List<String>) = Challenge(
         id = "ch-1",
         title = "Тест",

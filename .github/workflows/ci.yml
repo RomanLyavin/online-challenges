@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check repository hygiene and versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          forbidden=$(git ls-files | grep -E '(^|/)(local\.properties|keystore\.properties)$|\.(apk|jks|keystore|pem|dev\.vars)$|(^|/)\.dev\.vars$|^spec\.md$|^\.engram/' || true)
+          if [ -n "$forbidden" ]; then
+            echo "Forbidden files are tracked in Git:"
+            echo "$forbidden"
+            exit 1
+          fi
+          if grep -q 'BuildConfig.GITHUB_TOKEN\|SYNC_WORKER_KEY' app/build.gradle.kts; then
+            echo "Embedded GitHub/worker secret found in BuildConfig"
+            exit 1
+          fi
+          android_version=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
+          web_version=$(node -p "require('./web/package.json').version")
+          app_version=$(grep -o "APP_VERSION = '[^']*'" web/src/App.jsx | head -1 | cut -d"'" -f2)
+          if [ "$android_version" != "$web_version" ] || [ "$android_version" != "$app_version" ]; then
+            echo "Version mismatch: android=$android_version web=$web_version app=$app_version"
+            exit 1
+          fi
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest --console=plain
+      - name: Lint
+        run: ./gradlew :app:lintRelease --console=plain
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - working-directory: web
+        run: npm ci
+      - working-directory: web
+        run: npm test
+      - working-directory: web
+        run: npm run build
+
+  workers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Bug-report worker tests
+        working-directory: worker/bug-report
+        run: node --test tests/*.test.mjs
+      - name: Sync worker tests
+        working-directory: worker/sync
+        run: node --test tests/*.test.mjs

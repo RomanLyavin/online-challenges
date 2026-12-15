@@ -60,14 +60,19 @@ object SyncDiagnosticLog {
             "<redacted-private-key>"
         )
         safe = safe.replace(Regex("github_pat_[A-Za-z0-9_]+"), "<redacted>")
+        safe = safe.replace(Regex("gh[pousr]_[A-Za-z0-9]{10,}"), "<redacted>")
         safe = safe.replace(Regex("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]+"), "Bearer <redacted>")
         safe = safe.replace(
             Regex(
                 "(?i)\\b(X-Sync-Key|X_Sync_Key|Authorization|Bearer|GITHUB_TOKEN_B64|GITHUB_TOKEN|SYNC_KEY|" +
-                    "CLOUDFLARE_API_TOKEN|CF_API_TOKEN|sync_worker_key|token|key|password|private_key|api_key|service_role)" +
-                    "\\s*[:=]\\s*[^\\s,;]+"
+                    "CLOUDFLARE_API_TOKEN|CF_API_TOKEN|sync_worker_key|access_token|refresh_token|apikey|api-key|" +
+                    "token|key|password|private_key|api_key|secret|service_role)" +
+                    "\\s*[:=]\\s*[^\\s,;&]+"
             )
         ) { match -> "${match.groupValues[1]}=<redacted>" }
+        safe = safe.replace(
+            Regex("(?i)([?&](?:access_token|refresh_token|token|key|apikey|sig|signature|secret)=)[^&#\\s]+")
+        ) { match -> "${match.groupValues[1]}<redacted>" }
         return safe
     }
 }

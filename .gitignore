@@ -15,3 +15,8 @@ keystore.properties
 /web/dist/
 /web/.env.local
 /web/.env.*.local
+spec.md
+.engram/
+.dev.vars
+*.pem
+screenshots/

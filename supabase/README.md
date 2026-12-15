@@ -114,3 +114,30 @@ deep link на компьютере.
 
 Секретный ключ (`service_role`) в приложение и на сайт не добавляется.
 Используется только publishable key (`sb_publishable_...`).
+
+## 6. Миграция 1.6.17 и баг-репорты через Supabase Edge Function
+
+Выполните `migrations/20261215090000_checkin_privacy_hardening.sql` в SQL Editor
+(или `supabase db push`): она добавляет серверный отзыв подтверждений при
+изменении отметки, валидацию отметок/подтверждений/участия, ограничение длины
+`checkin_id` в реакциях и уникальность `participant_code` (чтение `user_id`
+чужих строк в `participant_settings` закрыто для `authenticated`).
+
+Cloudflare Worker баг-репортов недоступен из России, поэтому форма отправляет
+отчёты в Supabase Edge Function `supabase/functions/bug-report/index.ts`:
+`POST https://feprenzycevqmjvgeicc.supabase.co/functions/v1/bug-report`
+(заголовки `apikey`/`Authorization` с publishable key передаются клиентами).
+
+Деплой функции:
+
+1. В **Edge Functions** создайте функцию `bug-report` и вставьте
+   `supabase/functions/bug-report/index.ts` (или `supabase functions deploy bug-report`).
+2. В **Edge Functions → Secrets** задайте:
+   - `GITHUB_APP_ID` (или `GITHUB_CLIENT_ID`), `GITHUB_INSTALLATION_ID`,
+     `GITHUB_PRIVATE_KEY` (PKCS#8 PEM, тем же GitHub App, что использовался Worker'ом);
+   - опционально `GITHUB_OWNER=RomanLyavin`, `GITHUB_REPO=online-challenges`,
+     `BUG_REPORT_BRANCH=bug-reports`, `ALLOWED_ORIGIN=https://romanlyavin.github.io`.
+3. Проверьте отправку формы в Android/web: создаётся issue, вложения коммитятся
+   в ветку `bug-reports`. Секреты GitHub App в приложение и на сайт не попадают.
+4. Старый Cloudflare Worker `online-challenges-sync` приложением больше не
+   используется; Worker баг-репортов можно оставить как резервный или удалить.

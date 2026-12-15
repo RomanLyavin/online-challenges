@@ -40,33 +40,20 @@ class GitHubClientTest {
     }
 
     @Test
-    fun `prefers direct github when a token is saved`() {
-        val config = GitHubConfig(
-            token = "token",
-            workerUrl = "https://worker.example",
-            workerKey = "worker-key"
-        )
-        assertEquals(SyncBackend.Direct, syncBackendFor(config))
+    fun `always uses direct github transport`() {
+        val config = GitHubConfig(token = "token")
         assertTrue(remoteStorageFor(config) is GitHubClient)
+        assertTrue(remoteStorageFor(GitHubConfig()) is GitHubClient)
+        assertFalse(GitHubConfig().isConfigured)
+        assertTrue(GitHubConfig(token = "token").isConfigured)
+        assertFalse(GitHubConfig(token = "token", owner = "").isConfigured)
     }
 
     @Test
-    fun `uses direct github when only the worker is configured`() {
-        val config = GitHubConfig(workerUrl = "https://worker.example", workerKey = "worker-key")
-        assertEquals(SyncBackend.Direct, syncBackendFor(config))
-        assertTrue(remoteStorageFor(config) is GitHubClient)
-    }
-
-    @Test
-    fun `uses direct github without a token or worker`() {
-        val config = GitHubConfig(workerUrl = "", workerKey = "")
-        assertEquals(SyncBackend.Direct, syncBackendFor(config))
-        assertTrue(remoteStorageFor(config) is GitHubClient)
-    }
-
-    @Test
-    fun `has a stable backend label for diagnostics`() {
-        assertEquals("GitHubClient/direct", SyncBackend.Direct.label)
+    fun `computes git blob sha for raw downloads`() {
+        // echo -n "hello" | git hash-object --stdin
+        assertEquals("b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0", gitBlobSha1("hello".toByteArray()))
+        assertEquals("e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", gitBlobSha1(ByteArray(0)))
     }
 
     @Test

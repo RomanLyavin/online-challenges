@@ -7,6 +7,36 @@ export function normalizeChartColor(value, fallback = DEFAULT_CHART_COLOR) {
   return /^#[0-9a-f]{6}$/i.test(color) ? color.toLowerCase() : fallback
 }
 
+/**
+ * Разводит по вертикали точки, попавшие в одну координату, чтобы линии разных
+ * участников не сливались в один цвет. Возвращает y в исходном порядке серий.
+ */
+export function spreadCollidingChartYs(baseYs, minGap = 8, minY = -Infinity, maxY = Infinity) {
+  if (!Array.isArray(baseYs) || baseYs.length <= 1 || !(minGap > 0)) return baseYs
+  const result = [...baseYs]
+  const order = baseYs.map((_, index) => index).sort((a, b) => baseYs[a] - baseYs[b])
+  let start = 0
+  while (start < order.length) {
+    let end = start + 1
+    while (end < order.length && baseYs[order[end]] - baseYs[order[end - 1]] <= minGap) end++
+    const group = order.slice(start, end)
+    if (group.length > 1) {
+      const center = group.reduce((sum, index) => sum + baseYs[index], 0) / group.length
+      const first = center - ((group.length - 1) * minGap) / 2
+      const last = first + (group.length - 1) * minGap
+      let shift = 0
+      if (first < minY) shift += minY - first
+      if (last + shift > maxY) shift -= last + shift - maxY
+      if (first + shift < minY) shift += minY - (first + shift)
+      group.forEach((original, index) => {
+        result[original] = first + index * minGap + shift
+      })
+    }
+    start = end
+  }
+  return result
+}
+
 function participantName(participant, fallbackCode) {
   return participant?.name || participant?.code || fallbackCode || 'Участник'
 }

@@ -31,12 +31,8 @@ export async function loadReactions(client, ids, userId = null) {
     .select(select)
     .in('checkin_id', ids)
   if (error) throw error
-  let currentUserId = userId
-  if (!currentUserId) {
-    const { data: authData } = await client.auth.getUser()
-    currentUserId = authData?.user?.id || null
-  }
-  return reactionSummary(data || [], currentUserId)
+  // Для анонима user_id не запрашивается и mine не вычисляется — без лишнего auth.getUser().
+  return reactionSummary(data || [], userId)
 }
 
 export async function toggleReaction(client, userId, id, type) {

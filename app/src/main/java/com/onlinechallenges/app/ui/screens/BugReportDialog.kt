@@ -93,7 +93,7 @@ fun BugReportDialog(
     var busy by remember { mutableStateOf(false) }
     var issueUrl by remember { mutableStateOf("") }
 
-    val endpoint = stringResource(R.string.bug_report_endpoint)
+    val endpoint = BuildConfig.SUPABASE_URL.trimEnd('/') + "/functions/v1/bug-report"
     val title = stringResource(R.string.bug_report_button)
     val hint = stringResource(R.string.bug_report_hint)
     val filesLabel = stringResource(R.string.bug_report_files)

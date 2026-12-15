@@ -70,6 +70,7 @@ internal fun CheckInDraft.movedTo(
         date = newDate,
         values = goals.associate { it.id to values[it.id].orEmpty() },
         attachments = goals.associate { it.id to attachments[it.id].orEmpty() },
+        deletedAttachmentIds = emptyList(),
         existing = false
     )
 }

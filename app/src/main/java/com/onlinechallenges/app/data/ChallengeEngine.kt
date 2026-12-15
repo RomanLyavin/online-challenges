@@ -149,10 +149,11 @@ object ChallengeEngine {
             }
         }
         val lastActivity = checkIns.maxOfOrNull { parseDate(it.date) }
+        val profile = profiles.firstOrNull { it.code == code }
         return ParticipantScore(
             code = code,
-            name = profiles.firstOrNull { it.code == code }?.name ?: "Участник",
-            profile = profiles.firstOrNull { it.code == code },
+            name = profile?.name ?: "Участник",
+            profile = profile,
             points = points,
             maxPoints = maxPoints,
             progressRatio = ratio,
@@ -169,6 +170,7 @@ object ChallengeEngine {
         confirmations: List<PeerConfirmation>
     ): List<PeriodScore> {
         val result = ArrayList<PeriodScore>()
+        val byDate = checkIns.groupBy { it.date }
         var date = challenge.start
         var index = 0
         while (!date.isAfter(challenge.end)) {
@@ -179,7 +181,7 @@ object ChallengeEngine {
                     start = date,
                     end = date,
                     label = Dates.day(date),
-                    entries = checkIns.filter { parseDate(it.date) == date },
+                    entries = byDate[date.toString()].orEmpty(),
                     today = today,
                     confirmations = confirmations
                 )

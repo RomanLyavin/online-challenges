@@ -55,7 +55,6 @@ import com.onlinechallenges.app.data.isoNow
 import com.onlinechallenges.app.data.parseDate
 import com.onlinechallenges.app.data.parseDateOrNull
 import com.onlinechallenges.app.data.remoteStorageFor
-import com.onlinechallenges.app.data.syncBackendFor
 import com.onlinechallenges.app.update.ApkVerifier
 import com.onlinechallenges.app.update.GitHubRelease
 import com.onlinechallenges.app.update.GitHubUpdate
@@ -123,7 +122,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val data: StateFlow<AppData> = repository.data
     val hasUnsyncedChanges: StateFlow<Boolean> = repository.hasUnsyncedChanges
     val screenStack = mutableStateListOf<Screen>()
-    val config = MutableStateFlow(syncPrefs.load())
+    val config = MutableStateFlow(GitHubConfig())
+    val accountSessionState = MutableStateFlow(
+        if (SupabaseAuth.isConfigured) AccountSessionState.Unknown else AccountSessionState.SignedOut
+    )
     val syncState = MutableStateFlow(
         SyncUiState(
             message = syncPrefs.lastMessage(),
@@ -151,21 +153,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            DemoData.seedIfNeeded(repository)
-            Awards.awardFinishedChallenges(repository)
-            migrateProfileEmails()
-            withContext(Dispatchers.Main) {
-                initializeNavigation()
-                initialized.value = true
-                if (SupabaseAuth.isConfigured) observeSupabaseSession()
-                if (syncPrefs.load().autoSync) syncNow()
+            try {
+                repository.loadFromDisk()
+                config.value = syncPrefs.load()
+                DemoData.seedIfNeeded(repository)
+                Awards.awardFinishedChallenges(repository)
+                migrateProfileEmails()
+            } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
+                uiMessage.value = error.message ?: "Не удалось загрузить данные"
+            } finally {
+                withContext(Dispatchers.Main) {
+                    runCatching { initializeNavigation() }
+                    initialized.value = true
+                    if (SupabaseAuth.isConfigured) observeSupabaseSession()
+                    if (config.value.autoSync) syncNow()
+                }
             }
         }
     }
 
     /** Профили старых версий не хранили email — восстанавливаем его из локального аккаунта. */
     private fun migrateProfileEmails() {
-        repository.update { state ->
+        repository.updateSilently { state ->
             val profiles = state.profiles.map { profile ->
                 if (profile.email.isNotBlank()) return@map profile
                 val account = state.accounts.firstOrNull { it.code == profile.code } ?: return@map profile
@@ -640,9 +650,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return null
     }
 
+    private var lastHandledAuthIntent: String? = null
+
     /** Deep link из письма подтверждения, сброса пароля или смены email. */
     fun handleAuthIntent(intent: Intent) {
-        val raw = intent.dataString
+        val raw = intent.dataString ?: return
+        if (raw == lastHandledAuthIntent) return
+        lastHandledAuthIntent = raw
         SupabaseAuth.handleDeeplinks(intent)
         SupabaseAuth.redirectError(raw)?.let { authError.value = "Ссылка недействительна: $it" }
         if (SupabaseAuth.recoveryRedirectPending) {
@@ -673,23 +687,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val client = SupabaseAuth.clientOrNull ?: return
         viewModelScope.launch(Dispatchers.IO) {
             client.auth.sessionStatus.collect { status ->
-                val user = (status as? SessionStatus.Authenticated)?.session?.user ?: return@collect
-                if (user.id == handledSessionUserId) return@collect
-                val email = user.email.orEmpty()
-                if (email.isBlank()) return@collect
-                if (passwordResetRequested.value || SupabaseAuth.recoveryRedirectPending) {
-                    handledSessionUserId = user.id
-                    withContext(Dispatchers.Main) {
-                        screenStack.clear()
-                        screenStack += Screen.ResetPassword
+                when (status) {
+                    is SessionStatus.Initializing -> {
+                        accountSessionState.value = AccountSessionState.Unknown
                     }
-                } else {
-                    handledSessionUserId = user.id
-                    val wasEmailChange = SupabaseAuth.emailChangePending
-                    SupabaseAuth.clearEmailChangeFlag()
-                    adoptSupabaseUser(email, user.id)
-                    if (wasEmailChange) {
-                        withContext(Dispatchers.Main) { uiMessage.value = "Email изменён на $email" }
+                    is SessionStatus.NotAuthenticated -> {
+                        accountSessionState.value = AccountSessionState.SignedOut
+                    }
+                    is SessionStatus.RefreshFailure -> {
+                        // Сессия ещё может быть в хранилище: не просим войти,
+                        // пока клиент не подтвердит, что её действительно нет.
+                    }
+                    is SessionStatus.Authenticated -> {
+                        accountSessionState.value = AccountSessionState.SignedIn
+                        val user = status.session.user ?: return@collect
+                        if (user.id == handledSessionUserId) return@collect
+                        val email = user.email.orEmpty()
+                        if (email.isBlank()) return@collect
+                        if (passwordResetRequested.value || SupabaseAuth.recoveryRedirectPending) {
+                            handledSessionUserId = user.id
+                            withContext(Dispatchers.Main) {
+                                screenStack.clear()
+                                screenStack += Screen.ResetPassword
+                            }
+                        } else {
+                            handledSessionUserId = user.id
+                            val wasEmailChange = SupabaseAuth.emailChangePending
+                            SupabaseAuth.clearEmailChangeFlag()
+                            adoptSupabaseUser(email, user.id)
+                            if (wasEmailChange) {
+                                withContext(Dispatchers.Main) { uiMessage.value = "Email изменён на $email" }
+                            }
+                        }
                     }
                 }
             }
@@ -698,23 +727,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun adoptSupabaseUser(email: String, userId: String) {
         handledSessionUserId = userId
+        accountSessionState.value = AccountSessionState.SignedIn
         val hash = EmailHasher.hash(email)
         val state = repository.snapshot()
         val existing = state.accounts.firstOrNull { it.supabaseUserId == userId }
             ?: state.accounts.firstOrNull { it.email.equals(email, ignoreCase = true) }
-        val config = syncPrefs.load()
-        val remoteProfile = if (config.isConfigured) {
-            runCatching {
-                remoteStorageFor(config).getFile("data/profiles.json")?.text?.let {
-                    PublicProfileLookup.findByEmailHash(it, hash)
-                }
-            }.getOrNull()
-        } else null
+        // Публичные профили больше не содержат emailHash/дату рождения/пол,
+        // поэтому связывание идёт по локальному аккаунту или уже известному коду.
         val takenCodes = state.accounts.map { it.code }.toSet() +
-            state.profiles.map { it.code }.toSet() +
-            listOfNotNull(remoteProfile?.code)
-        val code = existing?.code ?: remoteProfile?.code ?: VerificationCodes.newUserCode(takenCodes)
-        val baseProfile = remoteProfile ?: state.profiles.firstOrNull { it.code == code }
+            state.profiles.map { it.code }.toSet()
+        val code = existing?.code ?: VerificationCodes.newUserCode(takenCodes)
+        val localProfile = state.profiles.firstOrNull { it.code == code }
+        val baseProfile = localProfile
         val displayName = email.substringBefore("@").replaceFirstChar { it.uppercase() }
         val profile = (baseProfile ?: Profile(code = code, name = displayName.ifBlank { "Участник" })).copy(
             email = email,
@@ -737,7 +761,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             supabaseUserId = userId,
             code = code
         )
-        repository.update { current ->
+        repository.updateSilently { current ->
             val accounts = if (current.accounts.any { it.id == account.id }) {
                 current.accounts.map { if (it.id == account.id) account else it }
             } else current.accounts + account
@@ -759,8 +783,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         authBusy.value = true
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { SupabaseAuth.signOut() }
+            clearPrivateMediaCache()
             auth.logout()
             handledSessionUserId = null
+            accountSessionState.value = AccountSessionState.SignedOut
             SupabaseAuth.clearRecoveryFlag()
             passwordResetRequested.value = false
             withContext(Dispatchers.Main) {
@@ -1033,7 +1059,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             uiMessage.value = "Этот челлендж удалён организатором"
             return
         }
-        val config = syncPrefs.load()
+        val config = config.value
         if (!config.isConfigured) {
             uiMessage.value = "Синхронизация не настроена"
             return
@@ -1134,9 +1160,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (newEnd.isBefore(challenge.start)) return "Дата окончания раньше даты начала"
         if (newEnd.isBefore(LocalDate.now())) return "Дата окончания уже прошла"
         val updated = challenge.copy(endDate = newEnd.toString(), updatedAt = isoNow())
-        repository.update { current -> Awards.apply(current.withChallenge(updated)) }
+        repository.update { current -> current.withChallenge(updated) }
         uiMessage.value = "Дата окончания изменена"
-        autoSyncIfEnabled()
+        viewModelScope.launch(Dispatchers.IO) {
+            Awards.awardFinishedChallenges(repository)
+            autoSyncIfEnabled()
+        }
         return null
     }
 
@@ -1155,7 +1184,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .distinct()
         repository.update { it.withoutChallenge(challengeId) }
         uiMessage.value = "Челлендж удалён"
-        val config = syncPrefs.load()
+        val config = config.value
         if (config.isConfigured) {
             viewModelScope.launch {
                 val paths = if (challenge.isPrivate) {
@@ -1405,7 +1434,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             data.withCheckIn(checkIn).copy(confirmations = confirmations)
         }
-        Awards.awardFinishedChallenges(repository)
+        viewModelScope.launch(Dispatchers.IO) { Awards.awardFinishedChallenges(repository) }
         // Не закрываем экран: пользователь может сразу выбрать другую дату
         // и сохранить ещё одну отметку, не возвращаясь в челлендж.
         val actualByGoal = results.associateBy { it.goalId }
@@ -1538,20 +1567,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun shouldPromptSyncOnClose(atRoot: Boolean = true): Boolean =
         CloseSyncPolicy.shouldPrompt(
-            autoSync = syncPrefs.load().autoSync,
+            autoSync = config.value.autoSync,
             hasUnsyncedChanges = repository.hasUnsyncedChanges.value,
             atRoot = atRoot,
             syncRunning = syncState.value.running
         )
 
-    fun saveSyncSettings(autoSync: Boolean, workerUrl: String = "", workerKey: String = ""): String? {
+    fun saveSyncSettings(autoSync: Boolean): String? {
         val current = syncPrefs.load()
         syncPrefs.save(
             current.copy(
-                token = syncPrefs.storedToken(),
-                autoSync = autoSync,
-                workerUrl = workerUrl.trim(),
-                workerKey = workerKey
+                autoSync = autoSync
             )
         )
         config.value = syncPrefs.load()
@@ -1560,7 +1586,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun testConnection() {
-        val current = syncPrefs.load()
+        val current = config.value
         if (!current.isConfigured) {
             SyncDiagnosticLog.clear()
             SyncDiagnosticLog.event("TEST_CONNECTION_ERROR", "Sync is not configured")
@@ -1571,8 +1597,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             SyncDiagnosticLog.clear()
             SyncDiagnosticLog.event(
                 "TEST_CONNECTION_START",
-                "backend=${syncBackendFor(current).label} " +
-                    "workerConfigured=${current.workerConfigured} directToken=${current.token.isNotBlank()}"
+                "backend=GitHubClient/direct directToken=${current.token.isNotBlank()}"
             )
             syncState.value = syncState.value.copy(running = true, message = "Проверяем подключение…", error = false)
             try {
@@ -1596,7 +1621,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncNow() {
         if (syncState.value.running) return
-        val current = syncPrefs.load()
+        val current = config.value
         if (!current.isConfigured) {
             uiMessage.value = "Синхронизация не настроена"
             return
@@ -1607,7 +1632,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     /** Close-time sync awaits SyncManager.sync itself; callers must not finish before it returns. */
     suspend fun syncForClose(): Boolean {
         if (syncState.value.running) return false
-        val current = syncPrefs.load()
+        val current = config.value
         if (!current.isConfigured) {
             syncState.value = syncState.value.copy(message = "Синхронизация не настроена", error = true)
             uiMessage.value = "Синхронизация не настроена"
@@ -1624,10 +1649,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             lastSync = syncState.value.lastSync
         )
         return try {
+            val revisionBefore = repository.currentRevision()
             val summary = withContext(Dispatchers.IO) { syncManager.sync() }
-            config.value = syncPrefs.load()
-            repository.clearUnsyncedChanges()
-            Awards.awardFinishedChallenges(repository)
+            config.value = withContext(Dispatchers.IO) { syncPrefs.load() }
+            if (summary.warnings.isEmpty()) {
+                repository.clearUnsyncedChangesIfRevision(revisionBefore)
+            } else {
+                // Частичная синхронизация: локальные изменения не считаются опубликованными.
+                repository.markUnsyncedAfterPartialSync()
+            }
+            withContext(Dispatchers.IO) { Awards.awardFinishedChallenges(repository) }
             withContext(Dispatchers.IO) { repository.flush() }
             syncState.value = SyncUiState(
                 running = false,
@@ -1657,7 +1688,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun autoSyncIfEnabled() {
-        if (syncPrefs.load().autoSync && syncPrefs.load().isConfigured) syncNow()
+        val current = config.value
+        if (current.autoSync && current.isConfigured) syncNow()
     }
 
     // ---------- Обновления ----------
@@ -1716,8 +1748,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         updateState.value = UpdateState.Downloading(release.version, percent)
                     }
                     val archiveVersion = ApkVerifier.versionName(app, target)
+                    val archiveCode = ApkVerifier.versionCode(app, target)
                     if (!ApkVerifier.isSameApp(app, target) ||
-                        archiveVersion != release.version
+                        archiveVersion != release.version ||
+                        (archiveCode ?: 0L) <= BuildConfig.VERSION_CODE.toLong()
                     ) {
                         target.delete()
                         throw InvalidUpdateApkException()
@@ -1778,7 +1812,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (local != null) return local
         val remote = attachment.remotePath
         if (!remote.isNullOrBlank() && !isPrivateMediaPath(remote)) {
-            return config.value.pagesUrl + remote
+            return publicAttachmentUrl(remote)
         }
         return null
     }
@@ -1788,7 +1822,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun remotePageUrl(attachment: Attachment): String? {
         val remote = attachment.remotePath ?: return null
         if (isPrivateMediaPath(remote)) return null
-        return config.value.pagesUrl + remote
+        return publicAttachmentUrl(remote)
+    }
+
+    /** Публичные медиа читаются с raw.githubusercontent.com (быстрее GitHub Pages и не требует сборки сайта). */
+    private fun publicAttachmentUrl(remote: String): String? {
+        val config = config.value
+        if (!config.isConfigured) return null
+        if (remote.contains("..") || remote.startsWith("/") || remote.contains("\\")) return null
+        return GitHubClient(config).rawUrl(remote)
     }
 
     private fun isPrivateMediaPath(path: String): Boolean =
@@ -1799,9 +1841,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      * приватные скачиваются и расшифровываются во временную папку.
      */
     fun openAttachment(context: Context, attachment: Attachment, challengeId: String) {
+        val allowedMime = attachment.mime.takeIf {
+            it.startsWith("image/") || it.startsWith("video/") || it == "application/pdf" || it.startsWith("text/")
+        } ?: "application/octet-stream"
         val local = repository.fileFor(attachment.localPath)
         if (local != null) {
-            openLocalFile(context, local, attachment.mime)
+            openLocalFile(context, local, allowedMime)
             return
         }
         val remote = attachment.remotePath
@@ -1811,7 +1856,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         val challenge = repository.snapshot().challenge(challengeId)
         if (challenge?.isPrivate != true || !isPrivateMediaPath(remote)) {
-            openUrl(context, config.value.pagesUrl + remote, attachment.mime)
+            val publicUrl = publicAttachmentUrl(remote)
+            if (publicUrl == null) {
+                Toast.makeText(context, "Ссылка на файл недоступна", Toast.LENGTH_SHORT).show()
+            } else {
+                openUrl(context, publicUrl, allowedMime)
+            }
             return
         }
         val key = challenge.privateKey
@@ -1824,7 +1874,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val dir = File(getApplication<Application>().cacheDir, "private-media").apply { mkdirs() }
                 val safeName = attachment.fileName.ifBlank { attachment.id }
                     .replace(Regex("[^A-Za-z0-9._-]"), "_")
-                val target = File(dir, "${attachment.id.take(12)}_$safeName")
+                    .trimStart('.')
+                    .take(120)
+                    .ifBlank { "file" }
+                val safeId = attachment.id
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    .trimStart('.')
+                    .take(48)
+                    .ifBlank { "attachment" }
+                val target = File(dir, "${safeId}_$safeName")
                 val expectedSize = attachment.sizeBytes.takeIf { it > 0 }
                 val cached = target.exists() && target.length() > 0 && (expectedSize == null || target.length() == expectedSize)
                 if (!cached) {
@@ -1835,7 +1893,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     // открываем локальную копию без повторного скачивания.
                     if (cached) return@withContext target
 
-                    val client: RemoteStorage = remoteStorageFor(syncPrefs.load())
+                    val client: RemoteStorage = remoteStorageFor(config.value)
                     val remoteFile = client.getFileBytes(remote)
                         ?: throw IllegalStateException("Файл не найден в репозитории")
                     val bytes = CryptoBox.decryptBytes(remoteFile.bytes, key)
@@ -1850,8 +1908,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     target
                 }
-                openLocalFile(context, file, attachment.mime)
+                openLocalFile(context, file, allowedMime)
             } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 Toast.makeText(
                     context,
                     error.message ?: "Не удалось открыть файл",
@@ -1867,6 +1926,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun openUrl(context: Context, url: String, mime: String, grantRead: Boolean = false) {
+        if (!grantRead && !isAllowedExternalUrl(url)) {
+            Toast.makeText(context, "Ссылка отклонена", Toast.LENGTH_SHORT).show()
+            return
+        }
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(Uri.parse(url), mime)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -1875,6 +1938,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { context.startActivity(intent) }.onFailure {
             Toast.makeText(context, "Нет приложения для этого файла", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun clearPrivateMediaCache() {
+        val dir = File(getApplication<Application>().cacheDir, "private-media")
+        runCatching { dir.listFiles()?.forEach { it.delete() } }
     }
 
     private fun mergePrivateCheckIns(local: List<CheckIn>, remote: List<CheckIn>): List<CheckIn> {

@@ -46,14 +46,18 @@ object ReactionRepository {
         if (!isConfigured || unique.isEmpty()) return@withContext ReactionSummary()
 
         val values = unique.joinToString(",") { encode(it) }
+        // Колонка user_id закрыта для anon после миграции приватности:
+        // без входа в Supabase запрашиваем только публичные колонки.
+        val currentUserId = SupabaseAuth.currentUserId()
+        val select = if (currentUserId != null) "checkin_id,user_id,reaction" else "checkin_id,reaction"
         val url = restUrl(
-            "$TABLE?select=checkin_id,user_id,reaction&checkin_id=in.($values)"
+            "$TABLE?select=$select&checkin_id=in.($values)"
         )
         val response = client.newCall(authorizedRequest(url).get().build()).execute()
         response.use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) error(errorMessage(resp.code, body))
-            parse(body)
+            parse(body, currentUserId)
         }
     }
 

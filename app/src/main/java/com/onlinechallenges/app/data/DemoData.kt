@@ -28,7 +28,7 @@ object DemoData {
             return
         }
         val demo = build(repo.context, today)
-        repo.replace(
+        repo.replaceSilently(
             state.copy(
                 profiles = state.profiles.filterNot { it.isDemo } + demo.profiles,
                 challenges = state.challenges.filterNot { it.isDemo } + demo.challenges,
@@ -43,7 +43,7 @@ object DemoData {
         val demoMedia = state.checkIns.filter { it.isDemo }.flatMap { checkIn ->
             checkIn.results.flatMap { result -> result.attachments.mapNotNull { it.localPath } }
         }.toSet()
-        repo.replace(
+        repo.replaceSilently(
             state.copy(
                 profiles = state.profiles.filterNot { it.isDemo },
                 challenges = state.challenges.filterNot { it.isDemo },

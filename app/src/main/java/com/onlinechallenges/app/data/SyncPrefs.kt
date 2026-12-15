@@ -3,7 +3,6 @@ package com.onlinechallenges.app.data
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import com.onlinechallenges.app.BuildConfig
 import java.security.KeyStore
 import java.util.Base64
 import javax.crypto.Cipher
@@ -16,17 +15,11 @@ data class GitHubConfig(
     val repo: String = DEFAULT_REPO,
     val branch: String = "main",
     val token: String = "",
-    val workerUrl: String = "",
-    val workerKey: String = "",
     val autoSync: Boolean = false,
     val hasCustomToken: Boolean = false
 ) {
-    val workerConfigured: Boolean
-        get() = workerUrl.isNotBlank() && workerKey.isNotBlank()
-
     val isConfigured: Boolean
-        get() = owner.isNotBlank() && repo.isNotBlank() &&
-            (workerConfigured || token.isNotBlank())
+        get() = owner.isNotBlank() && repo.isNotBlank() && token.isNotBlank()
     val pagesUrl: String get() = "https://${owner.lowercase()}.github.io/$repo/"
     val repoUrl: String get() = "https://github.com/$owner/$repo"
 
@@ -41,15 +34,11 @@ class SyncPrefs(private val context: Context) {
 
     fun load(): GitHubConfig {
         val customToken = TokenVault.decrypt(prefs.getString(KEY_TOKEN, null))
-        val storedWorkerUrl = prefs.getString(KEY_SYNC_WORKER_URL, null)
-        val storedWorkerKey = TokenVault.decrypt(prefs.getString(KEY_SYNC_WORKER_KEY, null))
         return GitHubConfig(
             owner = prefs.getString(KEY_OWNER, GitHubConfig.DEFAULT_OWNER) ?: GitHubConfig.DEFAULT_OWNER,
             repo = prefs.getString(KEY_REPO, GitHubConfig.DEFAULT_REPO) ?: GitHubConfig.DEFAULT_REPO,
             branch = prefs.getString(KEY_BRANCH, "main") ?: "main",
-            token = customToken.ifBlank { BuildConfig.GITHUB_TOKEN.trim() },
-            workerUrl = (storedWorkerUrl ?: BuildConfig.SYNC_WORKER_URL).trim(),
-            workerKey = storedWorkerKey.ifBlank { BuildConfig.SYNC_WORKER_KEY },
+            token = customToken.ifBlank { EmbeddedToken.value.trim() },
             autoSync = prefs.getBoolean(KEY_AUTO, false),
             hasCustomToken = customToken.isNotBlank()
         )
@@ -58,19 +47,15 @@ class SyncPrefs(private val context: Context) {
     fun storedToken(): String = TokenVault.decrypt(prefs.getString(KEY_TOKEN, null))
 
     fun save(config: GitHubConfig) {
-        val editor = prefs.edit()
+        prefs.edit()
             .putString(KEY_OWNER, config.owner.trim())
             .putString(KEY_REPO, config.repo.trim())
             .putString(KEY_BRANCH, config.branch.trim().ifBlank { "main" })
             .putBoolean(KEY_AUTO, config.autoSync)
-            .putString(KEY_SYNC_WORKER_URL, config.workerUrl.trim())
-        if (config.workerKey.isNotBlank()) {
-            TokenVault.encrypt(config.workerKey)?.let { editor.putString(KEY_SYNC_WORKER_KEY, it) }
-        } else {
-            editor.remove(KEY_SYNC_WORKER_KEY)
-        }
-        editor.apply()
-        if (config.token.isNotBlank()) {
+            .remove(KEY_SYNC_WORKER_URL)
+            .remove(KEY_SYNC_WORKER_KEY)
+            .apply()
+        if (config.hasCustomToken && config.token.isNotBlank()) {
             TokenVault.encrypt(config.token)?.let {
                 prefs.edit().putString(KEY_TOKEN, it).apply()
             }

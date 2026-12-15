@@ -150,6 +150,44 @@ private fun completedPoints(challenge: Challenge, checkIn: CheckIn, confirmation
 
 private fun key(code: String, date: String): String = "$code\u0000$date"
 
+/**
+ * Разводит по вертикали точки разных участников, которые попали в одну и ту
+ * же (или почти одну) координату, чтобы линии не сливались в один цвет.
+ * Порядок серий сохраняется; общий сдвиг группы удерживается в пределах графика.
+ */
+internal fun spreadCollidingChartYs(
+    baseYs: List<Float>,
+    minGap: Float,
+    minY: Float,
+    maxY: Float
+): List<Float> {
+    if (baseYs.size <= 1 || minGap <= 0f) return baseYs
+    val result = baseYs.toMutableList()
+    val order = baseYs.indices.sortedBy { baseYs[it] }
+    var start = 0
+    while (start < order.size) {
+        var end = start + 1
+        while (end < order.size && baseYs[order[end]] - baseYs[order[end - 1]] <= minGap) {
+            end++
+        }
+        val group = order.subList(start, end)
+        if (group.size > 1) {
+            val center = group.map { baseYs[it] }.average().toFloat()
+            val first = center - (group.size - 1) * minGap / 2f
+            val last = first + (group.size - 1) * minGap
+            var shift = 0f
+            if (first < minY) shift += minY - first
+            if (last + shift > maxY) shift -= last + shift - maxY
+            if (first + shift < minY) shift += minY - (first + shift)
+            group.forEachIndexed { index, original ->
+                result[original] = first + index * minGap + shift
+            }
+        }
+        start = end
+    }
+    return result
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ChallengeParticipantPointsChart(
@@ -223,22 +261,44 @@ fun ParticipantPointsChart(chart: ParticipantPointsChartData, modifier: Modifier
                 }
                 val y = { value: Int -> top + plotHeight - (value.toFloat() / maxPoints.toFloat()) * plotHeight }
                 val labelStyle = TextStyle(color = labelColor, fontSize = 9.sp)
+                // Точки с одинаковым баллом за день получают небольшой
+                // вертикальный разброс, иначе линии и цвета накладываются.
+                val minGap = 3.dp.toPx()
+                val pointYs = chart.dates.indices.map { index ->
+                    spreadCollidingChartYs(
+                        baseYs = chart.series.map { y(it.points[index]) },
+                        minGap = minGap,
+                        minY = top,
+                        maxY = top + plotHeight
+                    )
+                }
 
                 drawLine(axisColor, Offset(left, top + plotHeight), Offset(size.width - right, top + plotHeight), strokeWidth = 1f)
                 drawLine(axisColor, Offset(left, top), Offset(left, top + plotHeight), strokeWidth = 1f)
                 drawText(textMeasurer, maxPoints.toString(), Offset(0f, top - 2f), labelStyle)
                 drawText(textMeasurer, "0", Offset(0f, top + plotHeight - 10f), labelStyle)
 
-                for (participant in chart.series) {
+                for (seriesIndex in chart.series.indices) {
+                    val participant = chart.series[seriesIndex]
                     val color = chartColorOrFallback(participant.color)
                     val path = Path()
-                    participant.points.forEachIndexed { index, value ->
-                        val point = Offset(x(index), y(value))
+                    participant.points.forEachIndexed { index, _ ->
+                        val point = Offset(x(index), pointYs[index][seriesIndex])
                         if (index == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
                     }
                     drawPath(path = path, color = color, style = Stroke(width = 2f))
-                    participant.points.forEachIndexed { index, value ->
-                        drawCircle(color = color, radius = 3f, center = Offset(x(index), y(value)))
+                }
+                // Точки рисуем после всех линий, чтобы они не прятались под
+                // линией следующего участника.
+                for (seriesIndex in chart.series.indices) {
+                    val participant = chart.series[seriesIndex]
+                    val color = chartColorOrFallback(participant.color)
+                    participant.points.forEachIndexed { index, _ ->
+                        drawCircle(
+                            color = color,
+                            radius = 3f,
+                            center = Offset(x(index), pointYs[index][seriesIndex])
+                        )
                     }
                 }
 

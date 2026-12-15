@@ -41,6 +41,12 @@ object ApkVerifier {
     fun versionName(context: Context, file: File): String? =
         packageInfo(context.packageManager, file)?.versionName
 
+    @Suppress("DEPRECATION")
+    fun versionCode(context: Context, file: File): Long? =
+        packageInfo(context.packageManager, file)?.let { info ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+        }
+
     private fun packageInfo(packageManager: PackageManager, file: File): PackageInfo? =
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -67,12 +73,13 @@ object ApkVerifier {
             info.signatures
         }
 
-    private fun sameSigners(
+    internal fun sameSigners(
         first: Array<Signature>?,
         second: Array<Signature>?
     ): Boolean {
         if (first.isNullOrEmpty() || second.isNullOrEmpty()) return false
-        return first.any { a ->
+        if (first.size != second.size) return false
+        return first.all { a ->
             second.any { b -> a.toByteArray().contentEquals(b.toByteArray()) }
         }
     }

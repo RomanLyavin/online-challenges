@@ -1,5 +1,6 @@
 package com.onlinechallenges.app.bugreport
 
+import com.onlinechallenges.app.BuildConfig
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -126,6 +127,11 @@ object BugReportClient {
         connection.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
         connection.setRequestProperty("Accept", "application/json")
         connection.setRequestProperty("User-Agent", "OnlineChallenges/${meta.version}")
+        val publishableKey = BuildConfig.SUPABASE_PUBLISHABLE_KEY
+        if (publishableKey.isNotBlank()) {
+            connection.setRequestProperty("apikey", publishableKey)
+            connection.setRequestProperty("Authorization", "Bearer $publishableKey")
+        }
 
         try {
             connection.outputStream.use { it.write(body) }

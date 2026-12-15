@@ -22,11 +22,17 @@ export function challengeParticipationState(challenge, participation, sessionUse
 export async function loadParticipation(client, { includeUserId = false } = {}) {
   if (!client) return []
   const select = includeUserId ? 'challenge_id,user_id,user_name' : 'challenge_id,user_name'
-  const { data, error } = await client
-    .from('challenge_participants')
-    .select(select)
-  if (error) throw error
-  return data || []
+  const pageSize = 1000
+  const rows = []
+  for (let from = 0; from < 20000; from += pageSize) {
+    const query = client.from('challenge_participants').select(select)
+    const { data, error } = await (typeof query.range === 'function' ? query.range(from, from + pageSize - 1) : query)
+    if (error) throw error
+    const page = data || []
+    rows.push(...page)
+    if (page.length < pageSize) break
+  }
+  return rows
 }
 
 export async function loadChartColors(client) {
@@ -40,26 +46,29 @@ export async function loadChartColors(client) {
     .map((row) => [row.participant_code, String(row.chart_color).toLowerCase()]))
 }
 
-export async function saveChartColor(client, user, chartColor) {
+export async function saveChartColor(client, user, chartColor, { updateMetadata = true } = {}) {
   if (!client) throw new Error('Настройки недоступны')
   if (!user?.id) throw new Error('Войдите, чтобы выбрать цвет')
   const color = String(chartColor || '').toLowerCase()
   if (!/^#[0-9a-f]{6}$/.test(color)) throw new Error('Выберите корректный цвет')
 
   const metadata = user.user_metadata || {}
+  const participantCode = String(metadata.participant_code || metadata.code || '').trim().slice(0, 80)
   const { error } = await client
     .from('participant_settings')
     .upsert({
       user_id: user.id,
-      participant_code: String(metadata.participant_code || metadata.code || '').slice(0, 80),
+      participant_code: participantCode,
       chart_color: color,
       updated_at: new Date().toISOString()
     }, { onConflict: 'user_id' })
   if (error) throw error
 
-  // Also keep the preference in auth metadata for simple personal display/fallback.
-  const { error: authError } = await client.auth.updateUser({ data: { chart_color: color } })
-  if (authError) throw authError
+  // В saveProfile auth.updateUser уже вызван с chart_color — второй запрос не нужен.
+  if (updateMetadata) {
+    const { error: authError } = await client.auth.updateUser({ data: { chart_color: color } })
+    if (authError) throw authError
+  }
   return color
 }
 

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.onlinechallenges.app.data.Challenge
 import com.onlinechallenges.app.data.ChallengeEngine
+import com.onlinechallenges.app.data.ChallengeMode
 import com.onlinechallenges.app.data.ChallengeStatus
 import com.onlinechallenges.app.data.canAddCheckIn
 import com.onlinechallenges.app.data.checkInDeadline
@@ -111,25 +112,26 @@ fun ChallengeDetailScreen(vm: AppViewModel, challengeId: String) {
     }
     val today = LocalDate.now()
     val status = challenge.status(today)
-    val scores = ChallengeEngine.scoreChallenge(
-        challenge,
-        data.checkIns,
-        data.profiles,
-        today,
-        confirmations = data.confirmations
-    )
-    val myScore = scores.firstOrNull { it.code == profile?.code }
-    val currentPeriod = profile?.let {
-        ChallengeEngine.currentPeriod(
+    val scores = remember(challenge.id, challenge.updatedAt, data, today) {
+        ChallengeEngine.scoreChallenge(
             challenge,
-            it.code,
             data.checkIns,
             data.profiles,
             today,
             confirmations = data.confirmations
         )
     }
-    val recent = ChallengeEngine.recentCheckIns(challenge, data.checkIns, 20)
+    val myScore = scores.firstOrNull { it.code == profile?.code }
+    val currentPeriod = remember(myScore, challenge.mode, today) {
+        if (myScore == null) null else when (challenge.mode) {
+            ChallengeMode.TOTAL -> myScore.periods.lastOrNull { it.startDate <= today }
+            else -> myScore.periods.firstOrNull { !today.isBefore(it.startDate) && !today.isAfter(it.endDate) }
+                ?: myScore.periods.lastOrNull { it.startDate <= today }
+        }
+    }
+    val recent = remember(challenge.id, data.checkIns) {
+        ChallengeEngine.recentCheckIns(challenge, data.checkIns, 20)
+    }
     val reactionState by vm.reactions.collectAsStateWithLifecycle()
     val reactionError by vm.reactionError.collectAsStateWithLifecycle()
     val recentKey = recent.joinToString("|") { "${it.id}:${it.updatedAt}" }
@@ -544,7 +546,7 @@ fun ChallengeDetailScreen(vm: AppViewModel, challengeId: String) {
                         val canConfirm = profile != null &&
                             profile.code != checkIn.userCode &&
                             challenge.participantCodes.contains(profile.code) &&
-                            !today.isAfter(challenge.end)
+                            !today.isAfter(challenge.checkInDeadline())
                         val complete = result.actual >= goal.target && (proofs.isNotEmpty() || confirmations.isNotEmpty())
                         Row(
                             modifier = Modifier.padding(vertical = 2.dp),
@@ -652,7 +654,7 @@ fun ChallengeDetailScreen(vm: AppViewModel, challengeId: String) {
                             Spacer(Modifier.height(10.dp))
                             OutlinedButton(
                                 onClick = {
-                                    clipboard.setText(AnnotatedString(inviteCode))
+                                    com.onlinechallenges.app.ui.copySensitiveText(context, "invite-code", inviteCode)
                                     Toast.makeText(context, "Код скопирован", Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier.fillMaxWidth(),

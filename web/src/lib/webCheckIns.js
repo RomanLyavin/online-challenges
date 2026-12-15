@@ -67,15 +67,41 @@ export function buildCheckInResults(goals, values = {}, attachments = {}, goalId
   return results
 }
 
-export async function uploadProof(client, { userId, challengeId, date, goalId, file }) {
+async function compressProofFile(file) {
+  if (typeof document === 'undefined' || typeof createImageBitmap !== 'function') return file
+  const type = String(file.type || '').toLowerCase()
+  if (!type.startsWith('image/') || type === 'image/heic' || type === 'image/heif') return file
+  if (file.size <= 1.5 * 1024 * 1024) return file
+  try {
+    const bitmap = await createImageBitmap(file)
+    const maxSide = 1920
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
+    if (scale >= 1 && file.size <= 3 * 1024 * 1024) return file
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return file
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82))
+    if (!blob || blob.size >= file.size) return file
+    const baseName = String(file.name || 'photo.jpg').replace(/\.[^.]+$/, '')
+    return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' })
+  } catch {
+    return file
+  }
+}
+
+export async function uploadProof(client, { userId, challengeId, date, goalId, file: originalFile }) {
   requireClient(client)
   if (!userId) throw new Error('Войдите, чтобы загрузить фото')
-  if (!file) throw new Error('Выберите фото')
-  if (!ALLOWED_PHOTO_TYPES.has(String(file.type || '').toLowerCase())) {
+  if (!originalFile) throw new Error('Выберите фото')
+  if (!ALLOWED_PHOTO_TYPES.has(String(originalFile.type || '').toLowerCase())) {
     throw new Error('Поддерживаются JPEG, PNG, WebP, HEIC и HEIF')
   }
-  if (!file.size || file.size <= 0) throw new Error('Фото пустое')
-  if (file.size > MAX_PHOTO_BYTES) throw new Error('Фото больше 40 МБ')
+  if (!originalFile.size || originalFile.size <= 0) throw new Error('Фото пустое')
+  if (originalFile.size > MAX_PHOTO_BYTES) throw new Error('Фото больше 40 МБ')
+  const file = await compressProofFile(originalFile)
 
   const originalName = String(file.name || 'photo.jpg')
   const sourceExtension = safeSegment(originalName.split('.').pop(), 'jpg').slice(0, 8)
@@ -134,16 +160,9 @@ export async function saveCheckIn(client, {
   const checkinDate = String(date)
   const results = buildCheckInResults(goals, values, attachments, checkInGoalId)
 
-  const { data: existingCheckIn, error: existingError } = await client
-    .from(CHECKIN_TABLE)
-    .select('id,results')
-    .eq('challenge_id', safeChallengeId)
-    .eq('user_id', userId)
-    .eq('checkin_date', checkinDate)
-    .maybeSingle()
-  if (existingError) throw existingError
-
-  const before = new Map(((existingCheckIn?.results || [])).map((result) => [result.goalId || result.goal_id, result]))
+  // Подтверждения по изменившимся целям удаляет серверный триггер
+  // trg_revoke_stale_checkin_confirmations (см. миграцию 20261215090000):
+  // напрямую DELETE из клиента RLS-blocked для владельца отметки.
   const { data: checkin, error } = await client
     .from(CHECKIN_TABLE)
     .upsert({
@@ -159,23 +178,6 @@ export async function saveCheckIn(client, {
     .select('id')
     .single()
   if (error) throw error
-
-  const changedGoalIds = results.filter((result) => {
-    const previous = before.get(result.goalId)
-    const previousActual = Number(previous?.actual || 0)
-    const actualChanged = Math.abs(previousActual - result.actual) >= 0.0001
-    const proofChanged = JSON.stringify(attachmentSignature(previous)) !== JSON.stringify(attachmentSignature(result))
-    return actualChanged || proofChanged
-  }).map((result) => result.goalId)
-
-  for (const goalId of changedGoalIds) {
-    const { error: confirmationError } = await client
-      .from(CONFIRMATION_TABLE)
-      .delete()
-      .eq('checkin_id', checkin.id)
-      .eq('goal_id', goalId)
-    if (confirmationError) throw confirmationError
-  }
 
   return checkin
 }

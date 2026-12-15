@@ -1,4 +1,4 @@
-import { BUG_REPORT_ENDPOINT } from './bugReportConfig.js'
+import { BUG_REPORT_ENDPOINT, SUPABASE_PUBLISHABLE_KEY } from './bugReportConfig.js'
 import { BUG_REPORT_TEXTS as t } from './bugReportTexts.js'
 
 export const MAX_BUG_REPORT_BYTES = 10 * 1024 * 1024
@@ -42,8 +42,14 @@ export function buildBugReportForm({ files, comment, email, meta = {} }) {
 }
 
 export async function submitBugReport({ files, comment, email, meta }) {
+  const headers = {}
+  if (SUPABASE_PUBLISHABLE_KEY) {
+    headers.apikey = SUPABASE_PUBLISHABLE_KEY
+    headers.Authorization = `Bearer ${SUPABASE_PUBLISHABLE_KEY}`
+  }
   const response = await fetch(BUG_REPORT_ENDPOINT, {
     method: 'POST',
+    headers,
     body: buildBugReportForm({ files, comment, email, meta })
   })
   let payload = null

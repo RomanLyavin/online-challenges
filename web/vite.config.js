@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(here, '..')
-const staticDirs = ['data', 'avatars', 'catalog', 'confirmations']
+// В артефакт сайта копируем только то, что реально нужно публичной странице:
+// standings.json и аватары. Без data/private, data/v2 и confirmations (десятки МБ).
+const staticDirs = []
 
 function copyRecursive(source, destination) {
   if (!fs.existsSync(source)) return
@@ -38,9 +40,12 @@ function serveRepoData() {
     },
     closeBundle() {
       const outDir = path.join(here, 'dist')
-      for (const dir of staticDirs) {
-        copyRecursive(path.join(repoRoot, dir), path.join(outDir, dir))
+      const standings = path.join(repoRoot, 'data', 'standings.json')
+      if (fs.existsSync(standings)) {
+        fs.mkdirSync(path.join(outDir, 'data'), { recursive: true })
+        fs.copyFileSync(standings, path.join(outDir, 'data', 'standings.json'))
       }
+      copyRecursive(path.join(repoRoot, 'avatars'), path.join(outDir, 'avatars'))
       const nojekyll = path.join(repoRoot, '.nojekyll')
       if (fs.existsSync(nojekyll)) fs.copyFileSync(nojekyll, path.join(outDir, '.nojekyll'))
     }

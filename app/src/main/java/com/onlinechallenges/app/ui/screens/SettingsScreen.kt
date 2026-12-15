@@ -145,11 +145,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
                 Button(
                     onClick = {
-                        error = vm.saveSyncSettings(
-                            autoSync = autoSync,
-                            workerUrl = config.workerUrl,
-                            workerKey = config.workerKey
-                        )
+                        error = vm.saveSyncSettings(autoSync = autoSync)
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -209,8 +205,7 @@ fun SettingsScreen(vm: AppViewModel) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("sync-log", syncLogText))
+                                com.onlinechallenges.app.ui.copySensitiveText(context, "sync-log", syncLogText)
                                 Toast.makeText(context, "Лог скопирован", Toast.LENGTH_SHORT).show()
                             },
                             enabled = syncLogText.isNotBlank(),

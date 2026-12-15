@@ -21,7 +21,8 @@ import {
   CHART_COLORS,
   DEFAULT_CHART_COLOR,
   normalizeChartColor,
-  participantPointsByDay
+  participantPointsByDay,
+  spreadCollidingChartYs
 } from './lib/participantPoints.js'
 import {
   CHALLENGE_FILTERS,
@@ -35,7 +36,7 @@ import BugReportDialog from './BugReportDialog.jsx'
 import { BUG_REPORT_TEXTS as BUG_REPORT_TEXT } from './lib/bugReportTexts.js'
 import donateImage from './assets/donate.jpg'
 
-const APP_VERSION = '1.6.16'
+const APP_VERSION = '1.6.17'
 const SUPPORT_URL = 'https://t.tb.ru/pm_short/AOdA22MAdsS'
 const TABS = [
   { id: 'home', label: 'Главная', icon: '🏠' },
@@ -113,10 +114,18 @@ function App() {
   }, [session?.user?.id])
 
   const checkIns = useMemo(() => recentCheckIns(standings), [standings])
-  const ids = useMemo(
-    () => checkIns.map((item) => checkInId(item.challengeId, item.code, item.date)),
-    [checkIns]
-  )
+  // Счётчики реакций нужны для всех отметок, которые могут отображаться,
+  // включая recent открытого челленджа (а не только 30 последних).
+  const ids = useMemo(() => {
+    const all = []
+    for (const challenge of standings?.challenges || []) {
+      if (challenge?.visibility === 'PRIVATE') continue
+      for (const item of challenge?.recent || []) {
+        all.push(checkInId(challenge.id, item.code, item.date))
+      }
+    }
+    return [...new Set(all)]
+  }, [standings])
 
   const refreshReactions = useCallback(async () => {
     if (!ids.length) return
@@ -152,7 +161,7 @@ function App() {
 
   useEffect(() => {
     refreshParticipation()
-  }, [refreshParticipation, session?.user?.id, route])
+  }, [refreshParticipation, session?.user?.id])
 
   useEffect(() => {
     if (!supabase) return
@@ -248,20 +257,32 @@ function App() {
   }
 
   async function saveProfile() {
+    const displayName = String(profileDraft.name || '').trim().slice(0, 120)
+    const participantCode = String(profileDraft.code || '').trim().toUpperCase().slice(0, 80)
+    if (!displayName) return setError('Введите имя')
+    if (participantCode && !/^[A-Z0-9_-]{3,80}$/.test(participantCode)) {
+      return setError('Код участника: 3–80 символов A-Z, 0-9, _ или -')
+    }
     await run(async () => {
-      const participantCode = profileDraft.code.trim().toUpperCase()
+      const previousCode = profileFromUser(session?.user).code
       const chartColor = normalizeChartColor(profileDraft.chartColor, DEFAULT_CHART_COLOR)
       const { data, error: updateError } = await supabase.auth.updateUser({
         data: {
-          display_name: profileDraft.name.trim(),
+          display_name: displayName,
           participant_code: participantCode,
           chart_color: chartColor
         }
       })
       if (updateError) throw updateError
-      await saveChartColor(supabase, data?.user || session.user, chartColor)
-      setChartColors((current) => participantCode ? { ...current, [participantCode]: chartColor } : current)
-      setProfileDraft((current) => ({ ...current, chartColor }))
+      const updatedUser = data?.user || { ...session.user, user_metadata: { ...(session.user?.user_metadata || {}), display_name: displayName, participant_code: participantCode, chart_color: chartColor } }
+      await saveChartColor(supabase, updatedUser, chartColor, { updateMetadata: false })
+      setChartColors((current) => {
+        const next = { ...current }
+        if (previousCode && previousCode !== participantCode) delete next[previousCode]
+        if (participantCode) next[participantCode] = chartColor
+        return next
+      })
+      setProfileDraft((current) => ({ ...current, name: displayName, code: participantCode, chartColor }))
       setMessage('Профиль сохранён')
     })
   }
@@ -392,6 +413,7 @@ function App() {
           <section className="challenge-detail">
             <button className="text-button" type="button" onClick={() => navigate('home')}>← Назад к челленджам</button>
             <ChallengeCard
+              key={selectedChallenge.id}
               challenge={selectedChallenge}
               summary={summary}
               participation={participation}
@@ -655,6 +677,16 @@ function ParticipantPointsChart({ challenge, chartColors = {} }) {
     ? left + plotWidth / 2
     : left + (index / (chart.dates.length - 1)) * plotWidth
   const y = (value) => top + plotHeight - (value / maxPoints) * plotHeight
+  // Точки с одинаковым баллом за день получают небольшой вертикальный
+  // разброс, иначе линии и цвета участников накладываются друг на друга.
+  const pointYs = chart.dates.map((_, index) =>
+    spreadCollidingChartYs(
+      chart.series.map((participant) => y(participant.points[index])),
+      8,
+      top,
+      top + plotHeight
+    )
+  )
 
   return (
     <section className="participant-chart" aria-label="График баллов участников по дням">
@@ -673,20 +705,32 @@ function ParticipantPointsChart({ challenge, chartColors = {} }) {
           <line x1={left} y1={top} x2={left} y2={top + plotHeight} className="chart-axis" />
           <text x="0" y={top + 4} className="chart-label">{maxPoints}</text>
           <text x="0" y={top + plotHeight} className="chart-label">0</text>
-          {chart.series.map((participant) => {
+          {chart.series.map((participant, seriesIndex) => {
             const color = participant.color
-            const points = participant.points.map((value, index) => `${x(index)},${y(value)}`).join(' ')
+            const points = participant.points
+              .map((_, index) => `${x(index)},${pointYs[index][seriesIndex]}`)
+              .join(' ')
             return (
-              <g key={participant.code} color={color}>
-                <polyline points={points} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-                {participant.points.map((value, index) => (
-                  <circle key={`${participant.code}-${chart.dates[index]}`} cx={x(index)} cy={y(value)} r="3" fill={color}>
-                    <title>{participant.name} · {chart.dates[index]}: {value}</title>
-                  </circle>
-                ))}
-              </g>
+              <polyline
+                key={participant.code}
+                points={points}
+                fill="none"
+                stroke={color}
+                strokeWidth="2"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              />
             )
           })}
+          {chart.series.map((participant, seriesIndex) => (
+            <g key={participant.code} color={participant.color}>
+              {participant.points.map((value, index) => (
+                <circle key={`${participant.code}-${chart.dates[index]}`} cx={x(index)} cy={pointYs[index][seriesIndex]} r="3" fill={participant.color}>
+                  <title>{participant.name} · {chart.dates[index]}: {value}</title>
+                </circle>
+              ))}
+            </g>
+          ))}
           {chart.dates.map((date, index) => (
             <text key={date} x={x(index)} y={height - 8} textAnchor="middle" className="chart-label">
               {date.slice(5)}
@@ -752,7 +796,7 @@ function ChallengeCard({ challenge, summary, participation, participationTableMi
         </div>
         <b className="points">{formatNumber(participantCount)} уч.</b>
       </div>
-      {challenge.status !== 'FINISHED' && (
+      {!isPrivate && challenge.status !== 'FINISHED' && (
         <div className="join-row">
           {participationTableMissing ? (
             <small className="muted">Вступление с сайта появится после настройки Supabase.</small>

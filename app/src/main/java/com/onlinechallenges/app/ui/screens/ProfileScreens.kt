@@ -62,6 +62,7 @@ import com.onlinechallenges.app.data.Gender
 import com.onlinechallenges.app.data.Profile
 import com.onlinechallenges.app.data.SupabaseAuth
 import com.onlinechallenges.app.data.normalizeChallenges
+import com.onlinechallenges.app.ui.AccountSessionPolicy
 import com.onlinechallenges.app.ui.AppViewModel
 import com.onlinechallenges.app.ui.ChallengeCard
 import com.onlinechallenges.app.ui.ChartColorChoice
@@ -161,7 +162,8 @@ fun SetupProfileScreen(vm: AppViewModel) {
         Spacer(Modifier.height(12.dp))
         DateField(
             label = "Дата рождения",
-            value = LocalDate.parse(birthDate),
+            value = com.onlinechallenges.app.data.parseDateOrNull(birthDate)
+                ?: LocalDate.now().minusYears(25),
             onDateSelected = { birthDate = it.toString(); error = null },
             minDate = LocalDate.of(1900, 1, 1),
             maxDate = LocalDate.now()
@@ -207,6 +209,7 @@ fun SetupProfileScreen(vm: AppViewModel) {
 @Composable
 fun ProfileScreen(vm: AppViewModel) {
     val data by vm.data.collectAsStateWithLifecycle()
+    val accountSessionState by vm.accountSessionState.collectAsStateWithLifecycle()
     val profile = data.currentProfile()
     val myChallenges = normalizeChallenges(data.challenges).filter { challenge ->
         profile != null && challenge.participantCodes.contains(profile.code)
@@ -287,7 +290,7 @@ fun ProfileScreen(vm: AppViewModel) {
                 }
             }
         }
-        if (SupabaseAuth.isConfigured && !SupabaseAuth.isSignedIn()) {
+        if (AccountSessionPolicy.shouldShowLoginPrompt(SupabaseAuth.isConfigured, accountSessionState)) {
             item {
                 Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
                     InfoBanner(

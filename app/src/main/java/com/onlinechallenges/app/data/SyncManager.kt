@@ -47,15 +47,15 @@ class SyncManager(
             }
             SyncDiagnosticLog.event(
                 "SYNC_CONFIG",
-                "backend=${backendName(config)} workerConfigured=${config.workerConfigured} " +
-                    "directToken=${config.token.isNotBlank()} owner=${config.owner} repo=${config.repo} branch=${config.branch}"
+                "backend=${backendName()} directToken=${config.token.isNotBlank()} " +
+                    "owner=${config.owner} repo=${config.repo} branch=${config.branch}"
             )
             // Фиксируем начало цикла: всё, что опубликовано другими устройствами
             // после этого момента, будет загружено следующей синхронизацией.
             val startedAt = isoNow()
             try {
                 val summary = try {
-                    withTimeout(SYNC_TIMEOUT_MS) { doSync(config) }
+                    withTimeout(SYNC_TIMEOUT_MS) { runSyncWithConflictRetry(config) }
                 } catch (_: TimeoutCancellationException) {
                     SyncDiagnosticLog.event("SYNC_TIMEOUT", "timeoutMs=$SYNC_TIMEOUT_MS")
                     throw GitHubException(SYNC_TIMEOUT_MESSAGE)
@@ -82,7 +82,21 @@ class SyncManager(
         }
     }
 
-    private fun backendName(config: GitHubConfig): String = syncBackendFor(config).label
+    private fun backendName(): String = "GitHubClient/direct"
+
+    /** При конфликте версии файла (409/422) один раз перечитываем remote и повторяем merge. */
+    private suspend fun runSyncWithConflictRetry(config: GitHubConfig): SyncSummary {
+        var attempt = 0
+        while (true) {
+            try {
+                return doSync(config)
+            } catch (conflict: GitHubConflictException) {
+                if (attempt >= 1) throw conflict
+                attempt++
+                SyncDiagnosticLog.event("SYNC_CONFLICT_RETRY", "attempt=$attempt")
+            }
+        }
+    }
 
     private data class RemoteData(
         val challenges: List<Challenge>,
@@ -93,7 +107,7 @@ class SyncManager(
     )
 
     private suspend fun doSync(config: GitHubConfig): SyncSummary {
-        val client: RemoteStorage = SyncDiagnosticRemoteStorage(remoteStorageFor(config), backendName(config))
+        val client: RemoteStorage = SyncDiagnosticRemoteStorage(remoteStorageFor(config), backendName())
         val cache = mutableMapOf<String, RemoteFile?>()
 
         SyncDiagnosticLog.event("SYNC_STEP", "1 read sync index + catalog + standings")
@@ -245,7 +259,7 @@ class SyncManager(
             "challenges=${merged.challenges.size} checkIns=${merged.checkIns.size} confirmations=${merged.confirmations.size} " +
                 "profiles=${merged.profiles.size} activities=${merged.activities.size}"
         )
-        repo.replace(merged)
+        repo.replaceSilently(merged)
 
         val privateIdsForProfiles = merged.challenges
             .filter { it.visibility == ChallengeVisibility.PRIVATE }
@@ -638,7 +652,7 @@ class SyncManager(
             }
         }
         if (updates.isNotEmpty()) {
-            repo.update { current ->
+            repo.updateSilently { current ->
                 current.copy(profiles = current.profiles.map { profile ->
                     val path = updates[profile.code] ?: return@map profile
                     profile.copy(avatarRepoPath = path, updatedAt = isoNow())
@@ -671,7 +685,7 @@ class SyncManager(
             }
         }
         if (updates.isNotEmpty()) {
-            repo.update { current ->
+            repo.updateSilently { current ->
                 current.copy(activities = current.activities.map { activity ->
                     val path = updates[activity.id] ?: return@map activity
                     activity.copy(iconPath = path, updatedAt = isoNow())
@@ -738,7 +752,7 @@ class SyncManager(
         }
 
         if (updates.isNotEmpty()) {
-            repo.update { current ->
+            repo.updateSilently { current ->
                 current.copy(checkIns = current.checkIns.map { checkIn ->
                     val byId = updates[checkIn.id] ?: return@map checkIn
                     checkIn.copy(
@@ -797,7 +811,7 @@ class SyncManager(
         }
 
         if (updates.isNotEmpty()) {
-            repo.update { current ->
+            repo.updateSilently { current ->
                 current.copy(checkIns = current.checkIns.map { checkIn ->
                     val byId = updates[checkIn.id] ?: return@map checkIn
                     checkIn.copy(

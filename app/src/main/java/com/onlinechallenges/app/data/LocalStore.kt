@@ -13,28 +13,34 @@ class LocalStore(private val context: Context) {
     private val backup = File(context.filesDir, "online-challenges-data.backup.json")
 
     fun load(): AppData {
-        val source = if (file.exists()) file else backup
-        if (!source.exists()) return AppData()
-        return runCatching {
-            val json = JSONObject(source.readText(Charsets.UTF_8))
-            val activities = json.optJSONArray("activities").toList { ActivityType.fromJson(it) }
-            AppData(
-                accounts = json.optJSONArray("accounts").toList { UserAccount.fromJson(it) },
-                pending = json.optJSONObject("pending")?.let { PendingVerification.fromJson(it) },
-                pendingEmail = json.optStringOrNull("pendingEmail"),
-                sessionCode = json.optStringOrNull("sessionCode"),
-                profiles = json.optJSONArray("profiles").toList { Profile.fromJson(it) },
-                activities = mergeActivities(activities),
-                challenges = normalizeChallenges(
-                    json.optJSONArray("challenges").toList { Challenge.fromJson(it) }
-                ),
-                checkIns = json.optJSONArray("checkIns").toList { CheckIn.fromJson(it) }
-                    .distinctBy { it.id },
-                confirmations = json.optJSONArray("confirmations").toList { PeerConfirmation.fromJson(it) }
-                    .distinctBy { it.key },
-                deletedChallengeIds = json.optJSONArray("deletedChallengeIds").toStringList().distinct()
-            )
-        }.getOrElse { AppData() }
+        val sources = listOf(file, backup).filter { it.exists() }
+        if (sources.isEmpty()) return AppData()
+        for (source in sources) {
+            val parsed = runCatching { parse(source) }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return AppData()
+    }
+
+    private fun parse(source: File): AppData {
+        val json = JSONObject(source.readText(Charsets.UTF_8))
+        val activities = json.optJSONArray("activities").toList { ActivityType.fromJson(it) }
+        return AppData(
+            accounts = json.optJSONArray("accounts").toList { UserAccount.fromJson(it) },
+            pending = json.optJSONObject("pending")?.let { PendingVerification.fromJson(it) },
+            pendingEmail = json.optStringOrNull("pendingEmail"),
+            sessionCode = json.optStringOrNull("sessionCode"),
+            profiles = json.optJSONArray("profiles").toList { Profile.fromJson(it) },
+            activities = mergeActivities(activities),
+            challenges = normalizeChallenges(
+                json.optJSONArray("challenges").toList { Challenge.fromJson(it) }
+            ),
+            checkIns = json.optJSONArray("checkIns").toList { CheckIn.fromJson(it) }
+                .distinctBy { it.id },
+            confirmations = json.optJSONArray("confirmations").toList { PeerConfirmation.fromJson(it) }
+                .distinctBy { it.key },
+            deletedChallengeIds = json.optJSONArray("deletedChallengeIds").toStringList().distinct()
+        )
     }
 
     private fun mergeActivities(local: List<ActivityType>): List<ActivityType> {
@@ -83,40 +89,75 @@ class LocalStore(private val context: Context) {
 
 class AppRepository(val context: Context) {
     private val store = LocalStore(context)
-    private val _data = MutableStateFlow(store.load())
+    private val _data = MutableStateFlow(AppData())
     val data: StateFlow<AppData> = _data.asStateFlow()
     private val preferences = context.getSharedPreferences(DemoData.PREFS, Context.MODE_PRIVATE)
     private val _hasUnsyncedChanges = MutableStateFlow(preferences.getBoolean(KEY_HAS_UNSYNCED_CHANGES, false))
     val hasUnsyncedChanges: StateFlow<Boolean> = _hasUnsyncedChanges.asStateFlow()
     private val writeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     @Volatile private var pendingWrite: java.util.concurrent.Future<*>? = null
+    @Volatile private var revision: Long = 0L
 
-    init {
+    /** Читает локальный JSON с диска; вызывать с IO-потока (не в конструкторе ViewModel). */
+    fun loadFromDisk() {
+        _data.value = store.load()
         // Если сессия ссылается на удалённый аккаунт — сбрасываем её.
         val state = _data.value
         if (state.sessionCode != null && state.accounts.none { it.code == state.sessionCode }) {
-            update { it.copy(sessionCode = null) }
+            updateSilently { it.copy(sessionCode = null) }
         }
     }
 
     fun snapshot(): AppData = _data.value
 
     @Synchronized
-    fun update(transform: (AppData) -> AppData): AppData {
+    fun update(transform: (AppData) -> AppData): AppData =
+        updateInternal(transform, markUnsynced = true)
+
+    /**
+     * Служебное обновление (миграция, восстановление сессии, производные медали).
+     * Такие изменения не должны сами по себе включать «Синхронизировать?» при
+     * закрытии: пользователь ничего не редактировал.
+     */
+    @Synchronized
+    fun updateSilently(transform: (AppData) -> AppData): AppData =
+        updateInternal(transform, markUnsynced = false)
+
+    private fun updateInternal(transform: (AppData) -> AppData, markUnsynced: Boolean): AppData {
         val previous = _data.value
         val updated = transform(previous)
         _data.value = updated
-        if (syncedContentChanged(previous, updated)) markUnsyncedChanges()
+        if (markUnsynced && syncedContentChanged(previous, updated)) markUnsyncedChanges()
         enqueueSave(updated)
         return updated
     }
 
+    fun currentRevision(): Long = revision
+
+    /** Сбрасывает флаг несинхронизированных изменений, только если во время sync ничего не менялось. */
     @Synchronized
-    fun replace(updated: AppData) {
+    fun clearUnsyncedChangesIfRevision(expectedRevision: Long): Boolean {
+        if (revision != expectedRevision) return false
+        _hasUnsyncedChanges.value = false
+        preferences.edit().putBoolean(KEY_HAS_UNSYNCED_CHANGES, false).apply()
+        return true
+    }
+
+    @Synchronized
+    fun replace(updated: AppData) = replaceInternal(updated, markUnsynced = true)
+
+    @Synchronized
+    fun replaceSilently(updated: AppData) = replaceInternal(updated, markUnsynced = false)
+
+    private fun replaceInternal(updated: AppData, markUnsynced: Boolean) {
         val previous = _data.value
         _data.value = updated
-        if (syncedContentChanged(previous, updated)) markUnsyncedChanges()
+        if (markUnsynced && syncedContentChanged(previous, updated)) markUnsyncedChanges()
         enqueueSave(updated)
+    }
+
+    private fun bumpRevision() {
+        revision++
     }
 
     @Synchronized
@@ -125,7 +166,13 @@ class AppRepository(val context: Context) {
         preferences.edit().putBoolean(KEY_HAS_UNSYNCED_CHANGES, false).apply()
     }
 
+    @Synchronized
+    fun markUnsyncedAfterPartialSync() {
+        markUnsyncedChanges()
+    }
+
     private fun markUnsyncedChanges() {
+        revision++
         _hasUnsyncedChanges.value = true
         preferences.edit().putBoolean(KEY_HAS_UNSYNCED_CHANGES, true).apply()
     }

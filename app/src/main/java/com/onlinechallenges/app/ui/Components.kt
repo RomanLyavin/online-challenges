@@ -60,6 +60,7 @@ import coil.compose.AsyncImage
 import com.onlinechallenges.app.data.Attachment
 import com.onlinechallenges.app.data.Challenge
 import com.onlinechallenges.app.data.ChallengeEngine
+import com.onlinechallenges.app.data.ChallengeMode
 import com.onlinechallenges.app.data.ChallengeGoal
 import com.onlinechallenges.app.data.ChallengeStatus
 import com.onlinechallenges.app.data.ChallengeVisibility
@@ -299,26 +300,25 @@ fun ChallengeCard(
         }
         return
     }
-    val myScore = if (joined) {
-        ChallengeEngine.scoreParticipant(
-            challenge,
-            currentUserCode!!,
-            allCheckIns,
-            profiles,
-            today,
-            confirmations = confirmations
-        )
-    } else null
-    val currentPeriod = if (joined) {
-        ChallengeEngine.currentPeriod(
-            challenge,
-            currentUserCode!!,
-            allCheckIns,
-            profiles,
-            today,
-            confirmations = confirmations
-        )
-    } else null
+    val myScore = remember(challenge.id, challenge.updatedAt, currentUserCode, allCheckIns, profiles, today, confirmations, joined) {
+        if (joined) {
+            ChallengeEngine.scoreParticipant(
+                challenge,
+                currentUserCode!!,
+                allCheckIns,
+                profiles,
+                today,
+                confirmations = confirmations
+            )
+        } else null
+    }
+    val currentPeriod = remember(myScore, challenge.mode, today) {
+        if (myScore == null) null else when (challenge.mode) {
+            ChallengeMode.TOTAL -> myScore.periods.lastOrNull { it.startDate <= today }
+            else -> myScore.periods.firstOrNull { !today.isBefore(it.startDate) && !today.isAfter(it.endDate) }
+                ?: myScore.periods.lastOrNull { it.startDate <= today }
+        }
+    }
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),

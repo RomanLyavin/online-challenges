@@ -168,7 +168,7 @@ function makeSaveClient(existing = null) {
 }
 
 describe('saveCheckIn', () => {
-  it('saves results, note, participant, proof, and per-goal confirmations revocation', async () => {
+  it('saves results, note, participant, proof; stale confirmations are revoked by DB trigger', async () => {
     const photo = { id: 'p1', storagePath: 'u1/c1/steps/p1.jpg' }
     const { client, calls } = makeSaveClient({
       id: 'ci-1',
@@ -200,7 +200,7 @@ describe('saveCheckIn', () => {
       { goalId: 'steps', actual: 200, attachments: [photo] },
       { goalId: 'sleep', actual: 7, attachments: [] }
     ])
-    expect(calls.revoked).toEqual([{ column: 'checkin_id', value: 'ci-1', column2: 'goal_id', value2: 'steps' }])
+    expect(calls.revoked).toEqual([])
   })
 
   it('rejects invalid data before writing', async () => {

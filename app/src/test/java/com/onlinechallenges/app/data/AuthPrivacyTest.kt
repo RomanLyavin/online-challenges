@@ -23,18 +23,23 @@ class AuthPrivacyTest {
     }
 
     @Test
-    fun `public profile json contains hash but never email`() {
+    fun `public profile json excludes email, emailHash, birthDate and gender`() {
         val profile = Profile(
             code = "U-ABC123",
             name = "Анна",
             email = "anna@example.com",
-            emailHash = EmailHasher.hash("anna@example.com")
+            emailHash = EmailHasher.hash("anna@example.com"),
+            birthDate = "1994-04-18",
+            gender = Gender.FEMALE
         )
 
         val json = profile.toSyncJson()
 
-        assertEquals(profile.emailHash, json.getString("emailHash"))
+        assertFalse(json.has("emailHash"))
         assertFalse(json.has("email"))
+        assertFalse(json.has("birthDate"))
+        assertFalse(json.has("gender"))
+        assertFalse(json.has("pendingEmail"))
         assertFalse(json.toString().contains("anna@example.com", ignoreCase = true))
     }
 
@@ -153,6 +158,6 @@ class AuthPrivacyTest {
         assertFalse(json.toString().contains("old@example.com", ignoreCase = true))
         assertFalse(json.toString().contains("new@example.com", ignoreCase = true))
         assertFalse(json.has("pendingEmail"))
-        assertEquals(EmailHasher.hash("old@example.com"), json.getString("emailHash"))
+        assertFalse(json.has("emailHash"))
     }
 }

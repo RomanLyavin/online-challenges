@@ -108,13 +108,15 @@ fun StatisticsScreen(
 
     val today = LocalDate.now()
     val finished = today.isAfter(challenge.end)
-    val scores = ChallengeEngine.scoreChallenge(
-        challenge,
-        data.checkIns,
-        data.profiles,
-        today,
-        confirmations = data.confirmations
-    )
+    val scores = remember(challenge.id, challenge.updatedAt, data, today) {
+        ChallengeEngine.scoreChallenge(
+            challenge,
+            data.checkIns,
+            data.profiles,
+            today,
+            confirmations = data.confirmations
+        )
+    }
     val myCode = data.currentProfile()?.code
     val initialCode = selectedCode?.takeIf { code -> scores.any { it.code == code } }
         ?: myCode?.takeIf { code -> scores.any { it.code == code } }

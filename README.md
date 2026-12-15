@@ -9,10 +9,9 @@ Android-приложение и публичный сайт для челлен�
 места.
 
 - Сайт: <https://romanlyavin.github.io/online-challenges/>
-- APK: [OnlineChallenges-1.6.16.apk](OnlineChallenges-1.6.16.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
+- APK: [OnlineChallenges-1.6.17.apk](OnlineChallenges-1.6.17.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
 - Пакет: `com.onlinechallenges.app`
 - Минимальная версия Android: 8.0 (API 26), целевая — API 35
-- Спецификация проекта: [spec.md](spec.md)
 
 ## Возможности
 
@@ -228,6 +227,17 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 
 Готовый APK: `app\build\outputs\apk\release\app-release.apk`.
 
+## Изменения 1.6.17
+
+- Оптимизация синхронизации данных и ускорение загрузки.
+- Исправлены уязвимости.
+- Повышена стабильность работы приложения и сайта.
+- Уменьшен размер приложения.
+- Из публичных профилей убраны лишние личные данные; личные адреса удалены из описания.
+- Исправлены ошибки отметок, подтверждений, реакций и графика.
+- Улучшена работа отправки сообщений об ошибках.
+- Android + web version `1.6.17`.
+
 ## Изменения 1.6.16
 
 - При закрытии приложения с несинхронизированными изменениями и выключенной
@@ -349,7 +359,7 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
   случая «Supabase-аккаунт существует, но пароль другой» пробует отправить
   письмо сброса пароля и сообщает об этом.
 - Данные: профиль `U-T6ECNE` возвращён на корректный emailHash
-  `veronikaromanovna2025@gmail.com` (исправлена моя ошибочная замена в 1.6.4).
+  (исправлена ошибочная замена в 1.6.4; сам адрес в публичных файлах не хранится).
 
 ## Изменения 1.6.4
 
@@ -363,8 +373,8 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
   публичном `data/profiles.json`, чтобы не создавать дубли для старых профилей,
   ещё не привязанных к Supabase Auth. После обновления кода функции её нужно
   заново задеплоить в Supabase.
-- Данные: обновлён публичный профиль `U-T6ECNE` (emailHash заменён на
-  `veronikaromanovna2026@gmail.com`), обновлены bucket/index/fingerprint.
+- Данные: обновлён публичный профиль `U-T6ECNE` (emailHash заменён),
+  обновлены bucket/index/fingerprint.
 
 ## Изменения 1.6.3
 
@@ -517,6 +527,16 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 - Повторный ввод кода приглашения больше не перезаписывает данные челленджа.
 - Организатор может изменить дату окончания и удалить челлендж.
 - Удалённые челленджи и их отметки не возвращаются при синхронизации.
+
+## Проверка APK 1.6.17
+
+- Артефакт: `OnlineChallenges-1.6.17.apk`
+- Пакет: `com.onlinechallenges.app`
+- Версия: `1.6.17 (30)`
+- Размер: 2 482 975 байт
+- SHA-256: `A4CF5933EF91BE95C8A384646352F0EE6CA203E2AF4F4DD411994EE6E9107372`
+- Сертификат подписи: совпадает с релизами 1.2.0+ (SHA-256 `9fc6a9cf0ca53fbb668b21f6986ebec27c929a29975903d8169308aa08aee2d8`)
+- Проверено: `apksigner` Verifies, `aapt2` version `1.6.17 (30)`, `zipalign` passed; `testDebugUnitTest` (128 тестов), `lintRelease`, `assembleRelease`; web `npm test` (59 тестов) и `npm run build`.
 
 ## Проверка APK 1.6.16
 

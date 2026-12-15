@@ -1,5 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeChartColor, participantPointsByDay } from './participantPoints.js'
+import { normalizeChartColor, participantPointsByDay, spreadCollidingChartYs } from './participantPoints.js'
+
+describe('spreadCollidingChartYs', () => {
+  it('spreads equal points so every line stays visible', () => {
+    expect(spreadCollidingChartYs([100, 100, 100], 8, 12, 152)).toEqual([92, 100, 108])
+  })
+
+  it('keeps distinct points and single series untouched', () => {
+    expect(spreadCollidingChartYs([40], 8, 0, 180)).toEqual([40])
+    expect(spreadCollidingChartYs([40, 80, 140], 8, 0, 180)).toEqual([40, 80, 140])
+  })
+
+  it('keeps a spread group inside the plot bounds at both edges', () => {
+    const bottom = spreadCollidingChartYs(Array(5).fill(152), 8, 12, 152)
+    const top = spreadCollidingChartYs(Array(5).fill(12), 8, 12, 152)
+    expect(bottom.every((value) => value >= 12 && value <= 152)).toBe(true)
+    expect(top.every((value) => value >= 12 && value <= 152)).toBe(true)
+    expect(new Set(bottom).size).toBe(5)
+    expect(new Set(top).size).toBe(5)
+  })
+})
 
 describe('participantPointsByDay', () => {
   it('builds per-day points for each participant', () => {

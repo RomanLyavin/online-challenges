@@ -91,7 +91,7 @@ fun HomeScreen(vm: AppViewModel) {
         mutableStateOf(sharedPreferences.getStringSet(favoritesKey, emptySet()).orEmpty().toSet())
     }
 
-    val normalizedChallenges = normalizeChallenges(data.challenges)
+    val normalizedChallenges = remember(data.challenges) { normalizeChallenges(data.challenges) }
     LaunchedEffect(preferenceScope, filter, filterRestored) {
         if (filterRestored) sharedPreferences.edit().putString(filterKey, filter.name).apply()
     }
@@ -108,34 +108,40 @@ fun HomeScreen(vm: AppViewModel) {
         sharedPreferences.edit().putStringSet(favoritesKey, favoriteChallengeIds.toSet()).apply()
     }
 
-    val challenges = filterAndSortChallenges(
-        challenges = normalizedChallenges,
-        filter = filter,
-        earliestFirst = earliestFirst,
-        favoriteChallengeIds = favoriteChallengeIds,
-        today = today
-    )
-    val groups = groupHomeChallenges(
-        challenges = normalizedChallenges,
-        profileCode = profile?.code,
-        today = today,
-        earliestFirst = earliestFirst
-    )
+    val challenges = remember(normalizedChallenges, filter, earliestFirst, favoriteChallengeIds, today) {
+        filterAndSortChallenges(
+            challenges = normalizedChallenges,
+            filter = filter,
+            earliestFirst = earliestFirst,
+            favoriteChallengeIds = favoriteChallengeIds,
+            today = today
+        )
+    }
+    val groups = remember(normalizedChallenges, profile?.code, today, earliestFirst) {
+        groupHomeChallenges(
+            challenges = normalizedChallenges,
+            profileCode = profile?.code,
+            today = today,
+            earliestFirst = earliestFirst
+        )
+    }
     val active = groups.active
     val finished = groups.finished
     val myChallenges = active + finished
-    val totalPoints = if (profile != null) {
-        myChallenges.sumOf {
-            ChallengeEngine.scoreParticipant(
-                it,
-                profile.code,
-                data.checkIns,
-                data.profiles,
-                today,
-                confirmations = data.confirmations
-            ).points
-        }
-    } else 0
+    val totalPoints = remember(myChallenges, data.checkIns, data.profiles, data.confirmations, today, profile?.code) {
+        if (profile != null) {
+            myChallenges.sumOf {
+                ChallengeEngine.scoreParticipant(
+                    it,
+                    profile.code,
+                    data.checkIns,
+                    data.profiles,
+                    today,
+                    confirmations = data.confirmations
+                ).points
+            }
+        } else 0
+    }
     val medals = profile?.medals.orEmpty()
 
     PullToRefreshBox(

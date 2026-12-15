@@ -33,7 +33,15 @@ export default function BugReportDialog({ version, mode, settings, onClose }) {
         email,
         meta: { client: 'web', version, mode, settings }
       })
-      setIssueUrl(result.issueUrl)
+      let safeUrl = ''
+      try {
+        const parsed = new URL(result.issueUrl)
+        if (parsed.protocol === 'https:' && parsed.hostname === 'github.com' &&
+            parsed.pathname.startsWith('/RomanLyavin/online-challenges/')) {
+          safeUrl = parsed.toString()
+        }
+      } catch { /* ignore */ }
+      setIssueUrl(safeUrl)
       report(t.success)
     } catch (error) {
       report(error.message || t.error, true)

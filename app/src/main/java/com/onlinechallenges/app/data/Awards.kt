@@ -7,7 +7,7 @@ object Awards {
         val current = repo.snapshot()
         val updated = apply(current, today)
         if (updated == current) return false
-        repo.replace(updated)
+        repo.replaceSilently(updated)
         return true
     }
 

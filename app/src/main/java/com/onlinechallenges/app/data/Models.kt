@@ -252,22 +252,17 @@ data class Profile(
         .put("pendingEmail", pendingEmail)
         .put("chartColor", chartColor)
 
-    /** В общие данные попадает только хэш email, сам адрес — никогда. */
+    /**
+     * Публичная версия профиля: без email, emailHash, даты рождения и пола.
+     * Эти поля остаются только в локальном хранилище устройства.
+     */
     fun toSyncJson(): JSONObject = JSONObject()
         .put("code", code)
         .put("name", name)
-        .put("birthDate", birthDate)
-        .put("gender", gender.name)
         .put("avatarRepoPath", avatarRepoPath ?: JSONObject.NULL)
         .put("medals", JSONArray(medals.map { it.toJson() }))
         .put("updatedAt", updatedAt)
         .put("chartColor", chartColor)
-        .put(
-            "emailHash",
-            if (emailHash.isNotBlank() && !emailHash.equals("null", ignoreCase = true)) emailHash
-            else if (email.isNotBlank()) EmailHasher.hash(email)
-            else JSONObject.NULL
-        )
 
     companion object {
         fun fromJson(json: JSONObject): Profile = Profile(

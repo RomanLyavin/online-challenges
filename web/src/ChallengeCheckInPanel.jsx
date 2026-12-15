@@ -14,6 +14,7 @@ import {
   saveCheckIn,
   toggleConfirmation,
   uploadProof,
+  removeUploadedProof,
   MAX_ATTACHMENTS_PER_GOAL
 } from './lib/webCheckIns.js'
 
@@ -30,8 +31,9 @@ function clampDate(value, min, max) {
 
 function challengeCheckInMaxDate(challenge) {
   const today = todayIso()
-  const end = challenge?.endDate || today
-  return clampDate(end < today ? end : today, challenge?.startDate || '', today)
+  const deadline = challenge?.checkInDeadline || challenge?.endDate || today
+  const maxAllowed = deadline < today ? deadline : today
+  return clampDate(maxAllowed, challenge?.startDate || '', today)
 }
 
 function emptyGoals(goals) {
@@ -177,10 +179,22 @@ export default function ChallengeCheckInPanel({ challenge, sessionUser, isPartic
   }
 
   function removeAttachment(goalId, attachmentId) {
-    setAttachments((current) => ({
-      ...current,
-      [goalId]: (current[goalId] || []).filter((attachment) => attachment.id !== attachmentId)
-    }))
+    let removed = null
+    setAttachments((current) => {
+      removed = (current[goalId] || []).find((attachment) => attachment.id === attachmentId) || null
+      return {
+        ...current,
+        [goalId]: (current[goalId] || []).filter((attachment) => attachment.id !== attachmentId)
+      }
+    })
+    // Ранее сохранённое вложение удалим из Storage только после успешного сохранения,
+    // а свежезагруженное, но не сохранённое — сразу, чтобы не оставлять сирот.
+    const savedIds = new Set(
+      (ownCheckIn?.results || []).flatMap((result) => (result.attachments || []).map((item) => item.id))
+    )
+    if (removed && !savedIds.has(removed.id)) {
+      removeUploadedProof(supabase, removed)
+    }
   }
 
   async function submitCheckIn(event) {
@@ -190,6 +204,8 @@ export default function ChallengeCheckInPanel({ challenge, sessionUser, isPartic
     setError('')
     setMessage('')
     try {
+      const previousAttachments = (ownCheckIn?.results || [])
+        .flatMap((result) => result.attachments || [])
       await joinChallenge(supabase, userId, userName, challengeId)
       await saveCheckIn(supabase, {
         challengeId,
@@ -202,6 +218,12 @@ export default function ChallengeCheckInPanel({ challenge, sessionUser, isPartic
         participantCode: profile.code || '',
         participantName: userName
       })
+      const keptIds = new Set(
+        Object.values(attachments).flatMap((list) => (list || []).map((item) => item.id))
+      )
+      for (const attachment of previousAttachments) {
+        if (!keptIds.has(attachment.id)) await removeUploadedProof(supabase, attachment)
+      }
       await refresh(true)
       setMessage(ownCheckIn ? 'Отметка обновлена.' : 'Отметка сохранена.')
     } catch (err) {

@@ -1,4 +1,9 @@
+import java.io.File
 import java.util.Properties
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 plugins {
     id("com.android.application")
@@ -17,20 +22,64 @@ val localPropertiesFile = rootProject.file("local.properties")
 if (localPropertiesFile.exists()) {
     localPropertiesFile.inputStream().use { localProperties.load(it) }
 }
-// Секреты синхронизации хранятся в local.properties (не в репозитории).
-val syncWorkerUrl = localProperties.getProperty("sync.worker.url", "").trim()
-val syncWorkerKey = localProperties.getProperty("sync.worker.key", "").trim()
+// Токен синхронизации читается из local.properties (не в репозитории) и
+// встраивается в сборку только в обфусцированном виде (см. generateEmbeddedToken).
 val embeddedGithubToken = localProperties.getProperty("github.token", "").trim()
 val supabaseUrl = localProperties.getProperty("SUPABASE_URL", "").trim()
 val supabasePublishableKey = localProperties.getProperty("SUPABASE_PUBLISHABLE_KEY", "").trim()
     .ifBlank { localProperties.getProperty("SUPABASE_ANON_KEY", "").trim() }
 
-fun buildConfigStringLiteral(value: String): String =
-    "\"" + value
-        .replace("\\", "\\\\")
-        .replace("\"", "\\\"")
-        .replace("\n", "\\n")
-        .replace("\r", "\\r") + "\""
+val embeddedTokenDir = layout.buildDirectory.dir("generated/source/embeddedToken")
+
+val generateEmbeddedToken by tasks.registering {
+    val token = embeddedGithubToken
+    val outputDir = embeddedTokenDir
+    inputs.property("tokenFingerprint", token.hashCode())
+    outputs.dir(outputDir)
+    doLast {
+        val dir = outputDir.get().asFile.resolve("com/onlinechallenges/app/data")
+        dir.mkdirs()
+        val target = File(dir, "EmbeddedTokenData.kt")
+        if (token.isBlank()) {
+            target.writeText(
+                """
+                package com.onlinechallenges.app.data
+
+                internal object EmbeddedTokenData {
+                    val parts: Array<IntArray> = emptyArray()
+                }
+                """.trimIndent() + "\n"
+            )
+            return@doLast
+        }
+        val random = SecureRandom()
+        val key = ByteArray(32).also { random.nextBytes(it) }
+        val nonce = ByteArray(12).also { random.nextBytes(it) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
+        val ciphertext = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+        val payload = key + nonce + ciphertext
+        val mixed = IntArray(payload.size) { index ->
+            (payload[index].toInt() and 0xff) xor ((0x5A + index * 31) and 0xff)
+        }
+        val parts = arrayOf(0, 1, 2).map { residue ->
+            mixed.filterIndexed { index, _ -> index % 3 == residue }.toIntArray()
+        }
+        fun literal(values: IntArray) = values.joinToString(", ")
+        target.writeText(
+            "package com.onlinechallenges.app.data\n\n" +
+                "internal object EmbeddedTokenData {\n" +
+                "    val parts: Array<IntArray> = arrayOf(\n" +
+                parts.joinToString(",\n") { "        intArrayOf(${literal(it)})" } +
+                "\n    )\n" +
+                "}\n"
+        )
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn(generateEmbeddedToken)
+}
 
 android {
     namespace = "com.onlinechallenges.app"
@@ -40,15 +89,14 @@ android {
         applicationId = "com.onlinechallenges.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 29
-        versionName = "1.6.16"
-        buildConfigField("String", "SYNC_WORKER_URL", "\"$syncWorkerUrl\"")
-        buildConfigField("String", "SYNC_WORKER_KEY", "\"$syncWorkerKey\"")
-        buildConfigField("String", "GITHUB_TOKEN", buildConfigStringLiteral(embeddedGithubToken))
+        versionCode = 30
+        versionName = "1.6.17"
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$supabasePublishableKey\"")
         resourceConfigurations += listOf("ru")
     }
+
+    sourceSets.getByName("main").java.srcDir(embeddedTokenDir)
 
     signingConfigs {
         if (keystorePropertiesFile.exists()) {
@@ -63,8 +111,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
