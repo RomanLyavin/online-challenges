@@ -177,7 +177,9 @@ fun CheckInScreen(vm: AppViewModel) {
             )
         } else emptyList()
         val total = (if (challenge.mode == ChallengeMode.DAILY) 0.0 else accumulated[goal.id] ?: 0.0) + actual
-        goal to (total >= goal.target && (proofs.isNotEmpty() || peer.isNotEmpty()))
+        val savedResult = savedCheckIn?.resultFor(goal.id)
+        val trusted = savedResult?.isTrusted == true || (vm.isHealthTrustedGoal(goal) && actual > 0.0)
+        goal to (total >= goal.target && (proofs.isNotEmpty() || peer.isNotEmpty() || trusted))
     }
     val previewPoints = draftPreview.count { it.second }
 
@@ -276,8 +278,10 @@ fun CheckInScreen(vm: AppViewModel) {
             } else emptyList()
             val accumulatedBefore = accumulated[goal.id] ?: 0.0
             val totalWithInput = (if (challenge.mode == ChallengeMode.DAILY) 0.0 else accumulatedBefore) + actual
-            val complete = totalWithInput >= goal.target && (proofs.isNotEmpty() || peer.isNotEmpty())
-            val needsProof = totalWithInput >= goal.target && proofs.isEmpty() && peer.isEmpty()
+            val savedResult = savedCheckIn?.resultFor(goal.id)
+            val trusted = savedResult?.isTrusted == true || (vm.isHealthTrustedGoal(goal) && actual > 0.0)
+            val complete = totalWithInput >= goal.target && (proofs.isNotEmpty() || peer.isNotEmpty() || trusted)
+            val needsProof = totalWithInput >= goal.target && proofs.isEmpty() && peer.isEmpty() && !trusted
             val busy = busyGoal == goal.id
             Card(
                 modifier = Modifier

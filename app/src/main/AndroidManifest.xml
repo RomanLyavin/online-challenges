@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
 
     <queries>
         <intent>
@@ -11,6 +13,7 @@
         <intent>
             <action android:name="android.media.action.VIDEO_CAPTURE" />
         </intent>
+        <package android:name="com.google.android.apps.healthdata" />
     </queries>
 
     <application
@@ -38,6 +41,15 @@
                 <data
                     android:scheme="com.onlinechallenges.app"
                     android:host="auth" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".HealthConnectRationaleActivity"
+            android:exported="true"
+            android:theme="@style/Theme.OnlineChallenges">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
         </activity>
 

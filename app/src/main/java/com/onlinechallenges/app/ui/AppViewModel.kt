@@ -32,7 +32,16 @@ import com.onlinechallenges.app.data.Gender
 import com.onlinechallenges.app.data.GitHubClient
 import com.onlinechallenges.app.data.GitHubConfig
 import com.onlinechallenges.app.data.GoalResult
+import com.onlinechallenges.app.data.HEALTH_IMPORT_WINDOW_DAYS
+import com.onlinechallenges.app.data.HEALTH_SLEEP_ACTIVITY_ID
+import com.onlinechallenges.app.data.HEALTH_STEPS_ACTIVITY_ID
+import com.onlinechallenges.app.data.HealthConnectAvailability
+import com.onlinechallenges.app.data.HealthConnectImporter
+import com.onlinechallenges.app.data.HealthConnectManager
 import com.onlinechallenges.app.data.InviteCodes
+import com.onlinechallenges.app.data.TrustedSources
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.onlinechallenges.app.data.MediaException
 import com.onlinechallenges.app.data.MediaManager
 import com.onlinechallenges.app.data.RemoteStorage
@@ -112,6 +121,17 @@ data class SyncUiState(
     val lastSync: String? = null
 )
 
+private const val KEY_HEALTH_CONNECT_AUTO = "health_connect_auto"
+
+data class HealthConnectUiState(
+    val availability: HealthConnectAvailability = HealthConnectAvailability.UNAVAILABLE,
+    val connected: Boolean = false,
+    val autoImport: Boolean = true,
+    val importing: Boolean = false,
+    val lastSync: String? = null,
+    val message: String? = null
+)
+
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     val repository = AppRepository(application)
     private val auth = AuthManager(repository)
@@ -150,12 +170,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val activityIconBusy = MutableStateFlow<String?>(null)
     val initialized = MutableStateFlow(false)
     val updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val healthConnectState = MutableStateFlow(HealthConnectUiState())
+    private val healthImportMutex = Mutex()
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 repository.loadFromDisk()
                 config.value = syncPrefs.load()
+                refreshHealthConnectStatusBlocking()
                 DemoData.seedIfNeeded(repository)
                 Awards.awardFinishedChallenges(repository)
                 migrateProfileEmails()
@@ -167,9 +190,174 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     runCatching { initializeNavigation() }
                     initialized.value = true
                     if (SupabaseAuth.isConfigured) observeSupabaseSession()
+                    if (healthConnectState.value.autoImport && healthConnectState.value.connected) {
+                        importHealthConnect(silent = true)
+                    }
                     if (config.value.autoSync) syncNow()
                 }
             }
+        }
+    }
+
+    // ---------- Google Health Connect (шаги и сон) ----------
+
+    private fun healthPrefs() =
+        getApplication<Application>().getSharedPreferences(DemoData.PREFS, Context.MODE_PRIVATE)
+
+    private fun loadHealthAutoImport(): Boolean =
+        healthPrefs().getBoolean(KEY_HEALTH_CONNECT_AUTO, true)
+
+    fun isHealthConnectConnected(): Boolean = healthConnectState.value.connected
+
+    fun isHealthTrustedGoal(goal: ChallengeGoal): Boolean =
+        healthConnectState.value.connected &&
+            (goal.activityId == HEALTH_STEPS_ACTIVITY_ID || goal.activityId == HEALTH_SLEEP_ACTIVITY_ID)
+
+    private suspend fun refreshHealthConnectStatusBlocking() {
+        val app = getApplication<Application>()
+        val availability = HealthConnectManager.availability(app)
+        val connected = availability == HealthConnectAvailability.AVAILABLE &&
+            HealthConnectManager.hasPermissions(app)
+        healthConnectState.value = healthConnectState.value.copy(
+            availability = availability,
+            connected = connected,
+            autoImport = loadHealthAutoImport()
+        )
+    }
+
+    fun refreshHealthConnectStatus() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { refreshHealthConnectStatusBlocking() }
+        }
+    }
+
+    fun setHealthConnectAutoImport(enabled: Boolean) {
+        healthPrefs().edit().putBoolean(KEY_HEALTH_CONNECT_AUTO, enabled).apply()
+        healthConnectState.value = healthConnectState.value.copy(autoImport = enabled)
+    }
+
+    fun onHealthConnectPermissionsResult(granted: Boolean) {
+        healthConnectState.value = healthConnectState.value.copy(
+            connected = granted,
+            message = if (granted) {
+                "Health Connect подключён: шаги и сон будут загружаться автоматически."
+            } else {
+                "Разрешение Health Connect не выдано."
+            }
+        )
+        if (granted) {
+            importHealthConnect(silent = false, syncAfter = true)
+        } else {
+            refreshHealthConnectStatus()
+        }
+    }
+
+    fun importHealthConnect(silent: Boolean = false, syncAfter: Boolean = false) {
+        viewModelScope.launch {
+            val changed = importHealthConnectInternal(silent = silent)
+            if (changed && (syncAfter || (silent && config.value.autoSync && config.value.isConfigured))) {
+                syncNow()
+            }
+        }
+    }
+
+    /** Обновление главного экрана: сначала импорт Health Connect, затем синхронизация. */
+    fun refreshAll() {
+        if (syncState.value.running) return
+        viewModelScope.launch {
+            importHealthConnectInternal(silent = true)
+            syncNow()
+        }
+    }
+
+    private suspend fun importHealthConnectInternal(silent: Boolean): Boolean = healthImportMutex.withLock {
+        val app = getApplication<Application>()
+        if (!silent) {
+            healthConnectState.value = healthConnectState.value.copy(
+                importing = true,
+                message = "Загружаем шаги и сон из Health Connect…"
+            )
+        }
+        try {
+            val availability = withContext(Dispatchers.IO) { HealthConnectManager.availability(app) }
+            val connected = availability == HealthConnectAvailability.AVAILABLE &&
+                withContext(Dispatchers.IO) { HealthConnectManager.hasPermissions(app) }
+            val autoImport = loadHealthAutoImport()
+            if (availability != HealthConnectAvailability.AVAILABLE) {
+                healthConnectState.value = healthConnectState.value.copy(
+                    availability = availability,
+                    connected = false,
+                    autoImport = autoImport,
+                    importing = false,
+                    message = if (!silent) {
+                        "Health Connect недоступен. Установите «Здоровье и спорт» из Play Маркета."
+                    } else {
+                        healthConnectState.value.message
+                    }
+                )
+                return@withLock false
+            }
+            if (!connected) {
+                healthConnectState.value = healthConnectState.value.copy(
+                    availability = availability,
+                    connected = false,
+                    autoImport = autoImport,
+                    importing = false,
+                    message = if (!silent) {
+                        "Подключите Health Connect и разрешите чтение шагов и сна."
+                    } else {
+                        healthConnectState.value.message
+                    }
+                )
+                return@withLock false
+            }
+            if (silent && !autoImport) {
+                healthConnectState.value = healthConnectState.value.copy(
+                    availability = availability,
+                    connected = true,
+                    autoImport = false,
+                    importing = false
+                )
+                return@withLock false
+            }
+            val today = LocalDate.now()
+            val startDate = today.minusDays((HEALTH_IMPORT_WINDOW_DAYS - 1).toLong())
+            val daily = withContext(Dispatchers.IO) {
+                HealthConnectManager.readDaily(app, startDate, today)
+            }
+            val snapshot = repository.snapshot()
+            val profile = snapshot.currentProfile()
+            if (profile == null) {
+                healthConnectState.value = healthConnectState.value.copy(importing = false)
+                return@withLock false
+            }
+            val result = HealthConnectImporter.apply(snapshot, profile.code, daily, today, HEALTH_IMPORT_WINDOW_DAYS)
+            if (result.changed) {
+                repository.replace(result.data)
+                withContext(Dispatchers.IO) { Awards.awardFinishedChallenges(repository) }
+            }
+            val message = when {
+                result.daysWithData == 0 -> "В Health Connect пока нет данных о шагах и сне за последние 30 дней."
+                result.changed -> "Health Connect: обновлено отметок — ${result.updatedCheckIns}, дней с данными — ${result.daysWithData}."
+                else -> "Health Connect: данные уже актуальны (дней с данными — ${result.daysWithData})."
+            }
+            healthConnectState.value = healthConnectState.value.copy(
+                availability = HealthConnectAvailability.AVAILABLE,
+                connected = true,
+                autoImport = autoImport,
+                importing = false,
+                lastSync = if (result.changed) isoNow() else healthConnectState.value.lastSync,
+                message = message
+            )
+            if (!silent) uiMessage.value = message
+            result.changed
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            healthConnectState.value = healthConnectState.value.copy(
+                importing = false,
+                message = error.message ?: "Не удалось загрузить данные Health Connect"
+            )
+            false
         }
     }
 
@@ -1373,22 +1561,42 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return "Время для отметок истекло: можно успеть только до ${Dates.long(challenge.checkInDeadline())}"
         }
         val results = mutableListOf<GoalResult>()
+        val existing = state.checkIn(challenge.id, profile.code, current.date)
+        val healthActive = healthConnectState.value.connected
         for (goal in challenge.goals) {
             val raw = current.values[goal.id].orEmpty().trim()
             val actual = if (raw.isBlank()) 0.0 else parseNumber(raw)
                 ?: return "Некорректное значение для «${goal.name}»"
             if (actual < 0) return "Значение не может быть отрицательным"
             if (actual > 10_000_000) return "Слишком большое значение для «${goal.name}»"
+            val before = existing?.resultFor(goal.id)
+            val isHealthGoal = goal.activityId == HEALTH_STEPS_ACTIVITY_ID ||
+                goal.activityId == HEALTH_SLEEP_ACTIVITY_ID
+            val trustedSource: String? = when {
+                actual <= 0.0 -> null
+                isHealthGoal && healthActive -> {
+                    if (before != null &&
+                        before.trustedSource == TrustedSources.HEALTH_CONNECT &&
+                        kotlin.math.abs(before.actual - actual) < 0.0001
+                    ) {
+                        TrustedSources.HEALTH_CONNECT
+                    } else {
+                        TrustedSources.MANUAL
+                    }
+                }
+                before?.isTrusted == true && kotlin.math.abs(before.actual - actual) < 0.0001 -> before.trustedSource
+                else -> null
+            }
             results += GoalResult(
                 goalId = goal.id,
                 actual = actual,
-                attachments = current.attachments[goal.id].orEmpty()
+                attachments = current.attachments[goal.id].orEmpty(),
+                trustedSource = trustedSource
             )
         }
         if (results.all { it.actual <= 0.0 && it.attachments.isEmpty() }) {
             return "Отметьте хотя бы одну цель"
         }
-        val existing = state.checkIn(challenge.id, profile.code, current.date)
         val now = isoNow()
         val changedGoalIds = if (existing == null) emptySet() else challenge.goals
             .filter { goal ->

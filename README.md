@@ -9,7 +9,7 @@ Android-приложение и публичный сайт для челлен�
 места.
 
 - Сайт: <https://romanlyavin.github.io/online-challenges/>
-- APK: [OnlineChallenges-1.6.19.apk](OnlineChallenges-1.6.19.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
+- APK: [OnlineChallenges-1.6.20.apk](OnlineChallenges-1.6.20.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
 - Пакет: `com.onlinechallenges.app`
 - Минимальная версия Android: 8.0 (API 26), целевая — API 35
 
@@ -71,6 +71,13 @@ Android-приложение и публичный сайт для челлен�
   
   <img width="400" height="500" alt="Screenshot_20261117_113503" src="https://github.com/user-attachments/assets/219f5cca-a8ce-4115-a41a-9f17e8e7d6ff" />
 
+- Интеграция с Google Health Connect («Здоровье и спорт»): шаги и сон за
+  последние 30 дней автоматически добавляются в отметки челленджей для
+  предустановленных активностей «Шаги» и «Сон» и сразу засчитываются без фото и
+  подтверждений. Подключение — в настройках приложения (раздел Google Health
+  Connect); системное разрешение Android выдаётся один раз. Если пользователь
+  ввёл шаги или сон вручную, Health Connect заменяет значение только когда
+  превышает его больше чем на 500 шагов или 1 час сна.
 - Демо-данные для знакомства с приложением. Они помечены и никогда не
   синхронизируются.
 
@@ -230,6 +237,13 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 ```
 
 Готовый APK: `app\build\outputs\apk\release\app-release.apk`.
+
+## Изменения 1.6.20
+
+- Добавлена интеграция с Google Health Connect («Здоровье и спорт»): автоматическая загрузка шагов и сна за последние 30 дней в отметки челленджей с активностями «Шаги» и «Сон».
+- Данные Health Connect сразу засчитываются без фото и подтверждений; ручные значения сохраняются, если Health Connect превышает их не более чем на 500 шагов или 1 час сна.
+- В настройках добавлен раздел Google Health Connect: подключение, автозагрузка и загрузка данных по кнопке.
+- Android + web version `1.6.20`.
 
 ## Изменения 1.6.19
 
@@ -545,6 +559,16 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 - Повторный ввод кода приглашения больше не перезаписывает данные челленджа.
 - Организатор может изменить дату окончания и удалить челлендж.
 - Удалённые челленджи и их отметки не возвращаются при синхронизации.
+
+## Проверка APK 1.6.20
+
+- Артефакт: `OnlineChallenges-1.6.20.apk`
+- Пакет: `com.onlinechallenges.app`
+- Версия: `1.6.20 (33)`
+- Размер: 2 652 519 байт
+- SHA-256: `25DFA2FB95E4DB7165F6205A344D153E42BA66F623EFB75A4F3E0A66CDA3D93B`
+- Сертификат подписи: совпадает с релизами 1.2.0+ (SHA-256 `9fc6a9cf0ca53fbb668b21f6986ebec27c929a29975903d8169308aa08aee2d8`)
+- Проверено: `apksigner` Verifies, `aapt2` version `1.6.20 (33)`, разрешения `health.READ_STEPS`/`health.READ_SLEEP` в манифесте, `zipalign` passed; `testDebugUnitTest` (136 тестов), `lintRelease`, `assembleRelease`; web `npm test` (59 тестов), `npm run build`.
 
 ## Проверка APK 1.6.19
 

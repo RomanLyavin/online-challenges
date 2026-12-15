@@ -19,7 +19,8 @@ data class GoalScore(
     val completed: Boolean,
     val points: Int,
     val attachments: List<Attachment> = emptyList(),
-    val peerConfirmations: List<PeerConfirmation> = emptyList()
+    val peerConfirmations: List<PeerConfirmation> = emptyList(),
+    val hasTrustedSource: Boolean = false
 ) {
     val progress: Double get() = if (target <= 0.0) 1.0 else (actual / target).coerceIn(0.0, 1.0)
     val hasPeerConfirmation: Boolean get() = peerConfirmations.isNotEmpty()
@@ -246,7 +247,8 @@ object ChallengeEngine {
             val peer = goalEntries.flatMap { (checkIn, result) ->
                 activeConfirmations(challenge, checkIn, goal.id, result.actual, confirmations)
             }.distinctBy { it.key }
-            val completed = actual >= goal.target && (proofs.isNotEmpty() || peer.isNotEmpty())
+            val trusted = goalEntries.any { (_, result) -> result.isTrusted }
+            val completed = actual >= goal.target && (proofs.isNotEmpty() || peer.isNotEmpty() || trusted)
             GoalScore(
                 goal = goal,
                 actual = actual,
@@ -255,7 +257,8 @@ object ChallengeEngine {
                 completed = completed,
                 points = if (completed) 1 else 0,
                 attachments = attachments,
-                peerConfirmations = peer
+                peerConfirmations = peer,
+                hasTrustedSource = trusted
             )
         }
         val points = goalScores.sumOf { it.points }
@@ -309,7 +312,8 @@ object ChallengeEngine {
                     val peer = goalEntries.flatMap { (checkIn, result) ->
                         activeConfirmations(challenge, checkIn, goal.id, result.actual, confirmations)
                     }.distinctBy { it.key }
-                    val completed = actual >= goal.target && (proofs.isNotEmpty() || peer.isNotEmpty())
+                    val trusted = goalEntries.any { (_, result) -> result.isTrusted }
+                    val completed = actual >= goal.target && (proofs.isNotEmpty() || peer.isNotEmpty() || trusted)
                     val newCompletion = completed && everCompleted.add(goal.id)
                     if (newCompletion) earnedToday++
                     GoalScore(
@@ -320,7 +324,8 @@ object ChallengeEngine {
                         completed = completed,
                         points = if (completed) 1 else 0,
                         attachments = attachments,
-                        peerConfirmations = peer
+                        peerConfirmations = peer,
+                        hasTrustedSource = trusted
                     )
                 }
                 val completedCount = goalScores.count { it.completed }

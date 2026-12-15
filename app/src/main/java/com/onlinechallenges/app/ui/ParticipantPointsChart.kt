@@ -145,7 +145,7 @@ private fun completedPoints(challenge: Challenge, checkIn: CheckIn, confirmation
             actual = result.actual,
             confirmations = confirmations
         )
-        result.actual >= goal.target && (proofs.isNotEmpty() || peerConfirmations.isNotEmpty())
+        result.actual >= goal.target && (proofs.isNotEmpty() || peerConfirmations.isNotEmpty() || result.isTrusted)
     }
 
 private fun key(code: String, date: String): String = "$code\u0000$date"

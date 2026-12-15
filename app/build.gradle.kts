@@ -89,8 +89,8 @@ android {
         applicationId = "com.onlinechallenges.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "1.6.19"
+        versionCode = 33
+        versionName = "1.6.20"
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$supabasePublishableKey\"")
         resourceConfigurations += listOf("ru")
@@ -171,6 +171,7 @@ dependencies {
     val supabaseVersion = "3.0.3"
     implementation("io.github.jan-tennert.supabase:auth-kt:$supabaseVersion")
     implementation("io.ktor:ktor-client-okhttp:3.0.2")
+    implementation("androidx.health.connect:connect-client:1.1.0-alpha12")
     implementation("androidx.media3:media3-transformer:1.5.1")
     implementation("androidx.media3:media3-effect:1.5.1")
 

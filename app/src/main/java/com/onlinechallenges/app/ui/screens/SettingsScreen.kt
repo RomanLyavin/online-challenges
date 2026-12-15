@@ -47,9 +47,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.onlinechallenges.app.BuildConfig
 import com.onlinechallenges.app.R
+import com.onlinechallenges.app.data.HealthConnectAvailability
+import com.onlinechallenges.app.data.HealthConnectManager
 import com.onlinechallenges.app.data.SyncDiagnosticLog
 import com.onlinechallenges.app.ui.AppViewModel
 import com.onlinechallenges.app.ui.InfoBanner
@@ -64,6 +67,13 @@ import java.io.File
 fun SettingsScreen(vm: AppViewModel) {
     val config by vm.config.collectAsStateWithLifecycle()
     val syncState by vm.syncState.collectAsStateWithLifecycle()
+    val healthState by vm.healthConnectState.collectAsStateWithLifecycle()
+    val healthPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = PermissionController.createRequestPermissionResultContract()
+    ) { granted ->
+        vm.onHealthConnectPermissionsResult(granted.containsAll(HealthConnectManager.readPermissions))
+    }
+    LaunchedEffect(Unit) { vm.refreshHealthConnectStatus() }
     val syncLogEntries by SyncDiagnosticLog.entries.collectAsStateWithLifecycle()
     val syncLogText = syncLogEntries.joinToString("\n")
     val context = LocalContext.current
@@ -185,6 +195,127 @@ fun SettingsScreen(vm: AppViewModel) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+        Spacer(Modifier.height(18.dp))
+        SectionTitle(
+            "Google Health Connect (Здоровье и спорт)",
+            subtitle = "шаги и сон для предустановленных активностей «Шаги» и «Сон»"
+        )
+        Spacer(Modifier.height(6.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = MaterialTheme.shapes.large
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    "Шаги и сон за последние 30 дней автоматически добавляются в отметки челленджей " +
+                        "и сразу засчитываются без фото и подтверждений. Вход в Google-аккаунт настраивается " +
+                        "в приложении «Здоровье и спорт» на телефоне — здесь нужно только системное разрешение Android.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                when (healthState.availability) {
+                    HealthConnectAvailability.UNAVAILABLE -> {
+                        Text(
+                            "Health Connect («Здоровье и спорт») не установлен на устройстве.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                runCatching { context.startActivity(HealthConnectManager.playStoreIntent(context)) }
+                                    .onFailure {
+                                        Toast.makeText(context, "Не удалось открыть Play Маркет", Toast.LENGTH_SHORT).show()
+                                    }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Установить Health Connect") }
+                    }
+                    HealthConnectAvailability.UPDATE_REQUIRED -> {
+                        Text(
+                            "Health Connect установлен, но требуется обновление приложения «Здоровье и спорт».",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                runCatching { context.startActivity(HealthConnectManager.playStoreIntent(context)) }
+                                    .onFailure {
+                                        Toast.makeText(context, "Не удалось открыть Play Маркет", Toast.LENGTH_SHORT).show()
+                                    }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Обновить Health Connect") }
+                    }
+                    HealthConnectAvailability.AVAILABLE -> {
+                        if (!healthState.connected) {
+                            Text(
+                                "Health Connect не подключён. Нажмите кнопку и разрешите чтение шагов и сна.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = {
+                                    healthPermissionsLauncher.launch(HealthConnectManager.readPermissions)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) { Text("Подключить Health Connect") }
+                        } else {
+                            Text(
+                                "Подключено: шаги и сон загружаются из Health Connect.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Автоматически загружать", style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        "При открытии приложения, обновлении и синхронизации",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = healthState.autoImport,
+                                    onCheckedChange = { vm.setHealthConnectAutoImport(it) }
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = { vm.importHealthConnect(silent = false, syncAfter = true) },
+                                enabled = !healthState.importing,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (healthState.importing) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text("Загрузить шаги и сон сейчас")
+                            }
+                        }
+                    }
+                }
+                if (healthState.message != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        healthState.message!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (healthState.lastSync != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Последняя загрузка Health Connect: ${formatTimestamp(healthState.lastSync)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
         Spacer(Modifier.height(18.dp))
         SectionTitle(

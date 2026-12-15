@@ -146,7 +146,7 @@ fun HomeScreen(vm: AppViewModel) {
 
     PullToRefreshBox(
         isRefreshing = syncState.running,
-        onRefresh = { if (!syncState.running) vm.syncNow() },
+        onRefresh = { vm.refreshAll() },
         modifier = Modifier.fillMaxSize()
     ) {
     LazyColumn(

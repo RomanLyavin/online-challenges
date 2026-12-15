@@ -520,7 +520,13 @@ private fun GoalDetailRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = color
             )
-            if (goalScore.actual >= goalScore.target && !goalScore.hasProof && !goalScore.hasPeerConfirmation) {
+            if (goalScore.actual >= goalScore.target && goalScore.hasTrustedSource) {
+                Text(
+                    "Засчитано автоматически (Health Connect / доверенные данные).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ScoreColors.complete
+                )
+            } else if (goalScore.actual >= goalScore.target && !goalScore.hasProof && !goalScore.hasPeerConfirmation) {
                 Text(
                     "Цель достигнута, но нет ${goalScore.goal.proofType.label.lowercase()} — балл не начислен.",
                     style = MaterialTheme.typography.labelSmall,

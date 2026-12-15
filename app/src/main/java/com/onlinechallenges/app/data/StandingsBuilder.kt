@@ -163,7 +163,7 @@ object StandingsBuilder {
                         .put("target", goal.target)
                         .put("unit", goal.unit)
                         .put("completed", result.actual >= goal.target &&
-                            (proofs.isNotEmpty() || peerConfirmations.isNotEmpty()))
+                            (proofs.isNotEmpty() || peerConfirmations.isNotEmpty() || result.isTrusted))
                 )
             }
             recent.put(

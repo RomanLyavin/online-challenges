@@ -547,7 +547,8 @@ fun ChallengeDetailScreen(vm: AppViewModel, challengeId: String) {
                             profile.code != checkIn.userCode &&
                             challenge.participantCodes.contains(profile.code) &&
                             !today.isAfter(challenge.checkInDeadline())
-                        val complete = result.actual >= goal.target && (proofs.isNotEmpty() || confirmations.isNotEmpty())
+                        val complete = result.actual >= goal.target &&
+                            (proofs.isNotEmpty() || confirmations.isNotEmpty() || result.isTrusted)
                         Row(
                             modifier = Modifier.padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically

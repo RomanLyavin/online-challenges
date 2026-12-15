@@ -580,26 +580,39 @@ data class Attachment(
     }
 }
 
+/** Источники доверенных результатов, не требующих фото/подтверждения. */
+object TrustedSources {
+    const val HEALTH_CONNECT = "health_connect"
+    const val MANUAL = "manual"
+}
+
 data class GoalResult(
     val goalId: String,
     val actual: Double,
-    val attachments: List<Attachment> = emptyList()
+    val attachments: List<Attachment> = emptyList(),
+    /** null — обычное правило доказательств; health_connect/manual — цель засчитана без фото. */
+    val trustedSource: String? = null
 ) {
+    val isTrusted: Boolean get() = !trustedSource.isNullOrBlank()
+
     fun toJson(): JSONObject = JSONObject()
         .put("goalId", goalId)
         .put("actual", actual)
         .put("attachments", JSONArray(attachments.map { it.toJson() }))
+        .put("trustedSource", trustedSource ?: JSONObject.NULL)
 
     fun toSyncJson(): JSONObject = JSONObject()
         .put("goalId", goalId)
         .put("actual", actual)
         .put("attachments", JSONArray(attachments.map { it.toSyncJson() }))
+        .put("trustedSource", trustedSource ?: JSONObject.NULL)
 
     companion object {
         fun fromJson(json: JSONObject): GoalResult = GoalResult(
             goalId = json.getString("goalId"),
             actual = json.optDouble("actual", 0.0),
-            attachments = json.optJSONArray("attachments").toList { Attachment.fromJson(it) }
+            attachments = json.optJSONArray("attachments").toList { Attachment.fromJson(it) },
+            trustedSource = json.optStringOrNull("trustedSource")
         )
     }
 }
