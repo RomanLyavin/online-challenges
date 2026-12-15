@@ -44,12 +44,51 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', 'gradle/wrapper/gradle-wrapper.properties', 'gradle.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
       - name: Make gradlew executable
         run: chmod +x gradlew
       - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest --console=plain
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            set +e
+            ./gradlew :app:testDebugUnitTest --console=plain 2>&1 | tee gradle-test.log
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -lt 3 ] && grep -qE 'status code 429|Too Many Requests|Could not resolve|Could not GET|Could not download' gradle-test.log; then
+              echo "Gradle dependency resolution failed (attempt $attempt), retrying in 20s..."
+              sleep 20
+            else
+              exit "$status"
+            fi
+          done
       - name: Lint
-        run: ./gradlew :app:lintRelease --console=plain
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            set +e
+            ./gradlew :app:lintRelease --console=plain 2>&1 | tee gradle-lint.log
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -lt 3 ] && grep -qE 'status code 429|Too Many Requests|Could not resolve|Could not GET|Could not download' gradle-lint.log; then
+              echo "Gradle dependency resolution failed (attempt $attempt), retrying in 20s..."
+              sleep 20
+            else
+              exit "$status"
+            fi
+          done
 
   web:
     runs-on: ubuntu-latest
