@@ -253,7 +253,21 @@ function App() {
   }
 
   async function changeEmail() {
-    setError('Смена email на сайте недоступна, пока в Supabase включено подтверждение email. Измените email в Android-приложении.')
+    const email = normalizeEmail(emailDraft)
+    if (!isValidEmail(email)) return setError('Введите корректный email')
+    if (!supabase || !session) return setError('Войдите в аккаунт')
+    if (email === normalizeEmail(session.user.email || '')) {
+      return setError('Этот email уже привязан к аккаунту')
+    }
+    await run(async () => {
+      const { error: changeError } = await supabase.auth.updateUser(
+        { email },
+        { emailRedirectTo: siteUrl() }
+      )
+      if (changeError) throw changeError
+      setEmailDraft('')
+      setMessage('Письмо для подтверждения нового email отправлено. Откройте ссылку из письма, чтобы завершить смену адреса.')
+    })
   }
 
   async function saveProfile() {
@@ -1066,10 +1080,16 @@ function AccountView(props) {
         </label>
         <button className="secondary-button" type="button" disabled={busy} onClick={handlers.savePassword}>Обновить пароль</button>
         <label>Новый email
-          <input type="email" value={emailDraft} disabled onChange={(event) => setEmailDraft(event.target.value)} />
+          <input
+            type="email"
+            value={emailDraft}
+            autoComplete="email"
+            placeholder={session.user.email || ''}
+            onChange={(event) => setEmailDraft(event.target.value)}
+          />
         </label>
-        <button className="secondary-button" type="button" disabled onClick={handlers.changeEmail}>Изменить email в приложении</button>
-        <small className="muted">Смена email на сайте отключена, чтобы не ломать подтверждение почты в Android.</small>
+        <button className="secondary-button" type="button" disabled={busy} onClick={handlers.changeEmail}>Изменить email</button>
+        <small className="muted">На новый адрес придёт письмо со ссылкой — откройте её, чтобы подтвердить смену. Если включено двойное подтверждение, понадобятся письма на старый и новый адрес.</small>
         <button className="text-button" type="button" onClick={handlers.signOut}>Выйти из аккаунта</button>
       </div>
     </section>
