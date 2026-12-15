@@ -49,6 +49,13 @@ Android-приложение принимает и код, и ссылку из 
 только ссылку — пользователь подтверждает почту переходом по ссылке (на Android
 письмо нужно открыть на том же телефоне, где установлено приложение).
 
+Сброс пароля на сайте использует ссылку из шаблона **Reset Password**
+(`{{ .ConfirmationURL }}`): сайт вызывает `resetPasswordForEmail` с
+`redirectTo = адрес сайта`, ловит событие `PASSWORD_RECOVERY`/`type=recovery`
+и показывает форму установки нового пароля. Убедитесь, что в шаблоне Reset
+Password есть ссылка `{{ .ConfirmationURL }}`, а адрес сайта добавлен в
+Redirect URLs.
+
 В **Authentication → Email Templates** (после настройки SMTP) замените шаблоны:
 
 ### Confirm signup

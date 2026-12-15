@@ -65,6 +65,15 @@ function App() {
   const [profileDraft, setProfileDraft] = useState(() => profileFromUser(null))
   const [emailDraft, setEmailDraft] = useState('')
   const [newPassword, setNewPassword] = useState('')
+  const [recoveryMode, setRecoveryMode] = useState(() => {
+    if (typeof window === 'undefined') return false
+    const hash = window.location.hash || ''
+    const search = window.location.search || ''
+    const inHash = /(?:^|[#&?])type=recovery(?:&|$)/.test(hash)
+    const inSearch = /(?:^|[?&])type=recovery(?:&|$)/.test(search)
+    return inHash || inSearch
+  })
+  const [resetForm, setResetForm] = useState({ password: '', confirm: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -100,9 +109,9 @@ function App() {
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session)
       setAuthReady(true)
-      // Recovery links are not supported in web-only mode without email confirmation setup.
     })
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'PASSWORD_RECOVERY') setRecoveryMode(true)
       setSession(nextSession)
       setAuthReady(true)
     })
@@ -252,6 +261,44 @@ function App() {
     })
   }
 
+  async function requestPasswordReset() {
+    const email = normalizeEmail(form.email)
+    if (!isValidEmail(email)) return setError('Введите корректный email')
+    if (!supabase) return setError('Личный кабинет не настроен на этом сайте')
+    await run(async () => {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: siteUrl()
+      })
+      if (resetError) throw resetError
+      setMode('login')
+      setMessage('Если аккаунт с таким email существует, на него отправлено письмо со ссылкой для сброса пароля. Проверьте почту и папку «Спам».')
+    })
+  }
+
+  async function saveRecoveredPassword() {
+    if (!isValidPassword(resetForm.password)) return setError('Пароль должен быть не короче 6 символов')
+    if (resetForm.password !== resetForm.confirm) return setError('Пароли не совпадают')
+    if (!supabase) return setError('Личный кабинет не настроен на этом сайте')
+    await run(async () => {
+      const { error: updateError } = await supabase.auth.updateUser({ password: resetForm.password })
+      if (updateError) throw updateError
+      setResetForm({ password: '', confirm: '' })
+      setRecoveryMode(false)
+      try {
+        window.history.replaceState(null, '', `${window.location.pathname}#account`)
+      } catch { /* ignore */ }
+      setRoute('account')
+      setMessage('Пароль обновлён. Теперь можно войти с новым паролем.')
+    })
+  }
+
+  function leaveRecovery() {
+    setRecoveryMode(false)
+    setResetForm({ password: '', confirm: '' })
+    setError('')
+    navigate(session ? 'account' : 'home')
+  }
+
   async function changeEmail() {
     const email = normalizeEmail(emailDraft)
     if (!isValidEmail(email)) return setError('Введите корректный email')
@@ -389,7 +436,8 @@ function App() {
   const selectedChallenge = selectedChallengeId
     ? (standings?.challenges || []).find((challenge) => challenge.id === selectedChallengeId)
     : null
-  const tab = selectedChallenge ? 'challenge' : TABS.some((item) => item.id === route) ? route : 'home'
+  const baseTab = selectedChallenge ? 'challenge' : TABS.some((item) => item.id === route) ? route : 'home'
+  const tab = recoveryMode ? 'account' : baseTab
   const repoUrl = standings?.repoUrl || 'https://github.com/RomanLyavin/online-challenges'
   const pagesUrl = standings?.pagesUrl || 'https://romanlyavin.github.io/online-challenges/'
 
@@ -423,7 +471,7 @@ function App() {
         {message && <div className="alert info" role="status">{message}</div>}
         {dataError && <div className="alert error" role="alert">{dataError}</div>}
 
-        {selectedChallenge && (
+        {!recoveryMode && selectedChallenge && (
           <section className="challenge-detail">
             <button className="text-button" type="button" onClick={() => navigate('home')}>← Назад к челленджам</button>
             <ChallengeCard
@@ -474,7 +522,21 @@ function App() {
             setEmailDraft={setEmailDraft}
             newPassword={newPassword}
             setNewPassword={setNewPassword}
-            handlers={{ register, login, changeEmail, saveProfile, savePassword, signOut, onBugReport: () => setBugReportOpen(true) }}
+            recoveryMode={recoveryMode}
+            resetForm={resetForm}
+            setResetForm={setResetForm}
+            handlers={{
+              register,
+              login,
+              requestPasswordReset,
+              saveRecoveredPassword,
+              leaveRecovery,
+              changeEmail,
+              saveProfile,
+              savePassword,
+              signOut,
+              onBugReport: () => setBugReportOpen(true)
+            }}
           />
         )}
         {tab === 'support' && <SupportView />}
@@ -1020,7 +1082,7 @@ function AccountView(props) {
   const {
     session, authReady, mode, setMode, form, updateForm, busy,
     profileDraft, setProfileDraft, emailDraft, setEmailDraft,
-    newPassword, setNewPassword, handlers
+    newPassword, setNewPassword, recoveryMode, resetForm, setResetForm, handlers
   } = props
 
   if (!authReady) return <Loading />
@@ -1029,6 +1091,43 @@ function AccountView(props) {
       <section className="card account-card">
         <h2>Личный кабинет</h2>
         <p className="muted">На этом сайте не задан адрес Supabase. Публичный рейтинг доступен без входа.</p>
+      </section>
+    )
+  }
+
+  if (recoveryMode) {
+    return (
+      <section className="card account-card">
+        <h2>Новый пароль</h2>
+        {session ? (
+          <>
+            <p className="muted">Придумайте новый пароль для {session.user.email}.</p>
+            <label>Новый пароль
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={resetForm.password}
+                onChange={(event) => setResetForm((current) => ({ ...current, password: event.target.value }))}
+              />
+            </label>
+            <label>Повторите пароль
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={resetForm.confirm}
+                onChange={(event) => setResetForm((current) => ({ ...current, confirm: event.target.value }))}
+              />
+            </label>
+            <button className="primary-button" type="button" disabled={busy} onClick={handlers.saveRecoveredPassword}>
+              Сохранить новый пароль
+            </button>
+          </>
+        ) : (
+          <p className="muted">Ссылка для сброса пароля недействительна или истекла. Запросите новое письмо на странице входа.</p>
+        )}
+        <button className="text-button" type="button" onClick={handlers.leaveRecovery}>
+          {session ? 'Перейти в личный кабинет' : 'Ко входу'}
+        </button>
       </section>
     )
   }
@@ -1102,6 +1201,18 @@ function AuthPanel({ mode, setMode, form, updateForm, busy, handlers }) {
     { id: 'register', label: 'Регистрация' }
   ]
 
+  if (mode === 'forgot') {
+    return (
+      <section className="card account-card">
+        <h2>Восстановление пароля</h2>
+        <p className="muted">Укажите email аккаунта — на него придёт письмо со ссылкой для установки нового пароля.</p>
+        <Field label="Email" type="email" value={form.email} onChange={(value) => updateForm('email', value)} />
+        <button className="primary-button" type="button" disabled={busy} onClick={handlers.requestPasswordReset}>Отправить письмо</button>
+        <button className="text-button" type="button" onClick={() => setMode('login')}>Назад ко входу</button>
+      </section>
+    )
+  }
+
   return (
     <section className="card account-card">
       <h2>{mode === 'register' ? 'Регистрация' : 'Вход'}</h2>
@@ -1123,6 +1234,7 @@ function AuthPanel({ mode, setMode, form, updateForm, busy, handlers }) {
           <Field label="Email" type="email" value={form.email} onChange={(value) => updateForm('email', value)} />
           <Field label="Пароль" type="password" value={form.password} onChange={(value) => updateForm('password', value)} />
           <button className="primary-button" type="button" disabled={busy} onClick={handlers.login}>Войти</button>
+          <button className="text-button" type="button" onClick={() => setMode('forgot')}>Забыл пароль?</button>
         </>
       )}
 
