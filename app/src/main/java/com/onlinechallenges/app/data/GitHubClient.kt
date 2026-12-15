@@ -56,7 +56,11 @@ internal fun gitBlobSha1(bytes: ByteArray): String {
     return digest.digest().joinToString("") { "%02x".format(it) }
 }
 
-class GitHubClient(private val config: GitHubConfig) : RemoteStorage {
+class GitHubClient(
+    private val config: GitHubConfig,
+    /** При true все чтения идут через GitHub API (без CDN raw) — используется при повторе после конфликта. */
+    private val forceApiReads: Boolean = false
+) : RemoteStorage {
 
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
@@ -124,9 +128,19 @@ class GitHubClient(private val config: GitHubConfig) : RemoteStorage {
      * raw — откат на Contents API (в том числе для файлов > 1 МБ).
      */
     override suspend fun getFileBytes(path: String): RemoteBytes? {
+        // Индекс всегда читаем через API: он определяет, какие изменения других
+        // устройств нужно загрузить, и его устаревшая CDN-копия может привести к
+        // пропуску чужих обновлений. После конфликта через API читаем всё.
+        if (forceApiReads || path == SYNC_INDEX_PATH) return getFileBytesViaApi(path)
+        val baseRaw = rawUrl(path) ?: return getFileBytesViaApi(path)
+        // Уникальный query-параметр обходит кэш raw.githubusercontent.com,
+        // иначе сразу после чужого коммита можно получить старую версию файла
+        // и неверный sha для записи.
         val rawRequest = Request.Builder()
-            .url(rawUrl(path) ?: return getFileBytesViaApi(path))
+            .url("$baseRaw?v=${System.nanoTime()}")
             .header("User-Agent", "OnlineChallenges-Android")
+            .header("Cache-Control", "no-cache")
+            .header("Pragma", "no-cache")
             .get()
             .build()
         val rawResult = runCatching { executeWithRetry { rawRequest }.use { response ->
@@ -323,7 +337,8 @@ class GitHubClient(private val config: GitHubConfig) : RemoteStorage {
             code == 403 && detail.contains("rate limit", ignoreCase = true) ->
                 "GitHub: превышен лимит запросов, попробуйте позже"
             code == 404 -> "GitHub: репозиторий или файл не найден (404). Проверьте owner/repo/ветку и доступ токена."
-            code == 409 || code == 422 -> "GitHub: конфликт версий файла. Повторите синхронизацию. $detail"
+            code == 409 || code == 422 ->
+                "GitHub: файл изменился на сервере во время синхронизации. Повторите синхронизацию."
             code == 429 -> "GitHub: слишком много запросов (429). Повторите синхронизацию позже."
             code in 500..599 ->
                 "GitHub временно недоступен ($code). Попробуйте синхронизировать позже. ${detail.take(120)}"
@@ -332,6 +347,8 @@ class GitHubClient(private val config: GitHubConfig) : RemoteStorage {
     }
 
     companion object {
+        private const val SYNC_INDEX_PATH = "data/v2/index.json"
+
         /** Один общий пул соединений на всё приложение. */
         internal val httpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
@@ -345,4 +362,5 @@ class GitHubClient(private val config: GitHubConfig) : RemoteStorage {
 }
 
 /** Создание транспорта синхронизации: прямой GitHub (Cloudflare Worker в РФ недоступен). */
-fun remoteStorageFor(config: GitHubConfig): RemoteStorage = GitHubClient(config)
+fun remoteStorageFor(config: GitHubConfig, forceApiReads: Boolean = false): RemoteStorage =
+    GitHubClient(config, forceApiReads = forceApiReads)

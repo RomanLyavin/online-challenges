@@ -35,8 +35,11 @@ export function authMessage(error) {
     return 'Слишком много попыток. Подождите немного и попробуйте снова.'
   }
   if (/failed to fetch|networkerror/i.test(text)) return 'Нет связи с сервером. Проверьте интернет.'
-  if (/schema cache|relation .* does not exist/i.test(text)) {
+  if (/schema cache|relation .* does not exist|function .* does not exist/i.test(text)) {
     return 'Функция недоступна: проверьте настройки Supabase.'
+  }
+  if (/participant_settings_code_unique|duplicate key/i.test(text)) {
+    return 'Этот код участника уже используется другим пользователем. Выберите другой код.'
   }
   return text
 }

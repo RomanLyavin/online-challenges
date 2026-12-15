@@ -149,6 +149,11 @@ deep link на компьютере.
 `checkin_id` в реакциях и уникальность `participant_code` (чтение `user_id`
 чужих строк в `participant_settings` закрыто для `authenticated`).
 
+Затем обязательно выполните `migrations/20261215120000_participant_settings_save_rpc.sql`:
+она создаёт RPC `save_participant_chart_color(p_participant_code, p_chart_color)`
+для сохранения цвета графика от имени `auth.uid()` (без прямого upsert в таблицу,
+который после закрытия `user_id` даёт `permission denied for table participant_settings`).
+
 Cloudflare Worker баг-репортов недоступен из России, поэтому форма отправляет
 отчёты в Supabase Edge Function `supabase/functions/bug-report/index.ts`:
 `POST https://feprenzycevqmjvgeicc.supabase.co/functions/v1/bug-report`

@@ -89,8 +89,8 @@ android {
         applicationId = "com.onlinechallenges.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 31
-        versionName = "1.6.18"
+        versionCode = 32
+        versionName = "1.6.19"
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$supabasePublishableKey\"")
         resourceConfigurations += listOf("ru")

@@ -4,6 +4,7 @@ import com.onlinechallenges.app.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -84,16 +85,23 @@ class SyncManager(
 
     private fun backendName(): String = "GitHubClient/direct"
 
-    /** При конфликте версии файла (409/422) один раз перечитываем remote и повторяем merge. */
+    /**
+     * При конфликте версии файла (409/422) перечитываем remote через GitHub API
+     * (без CDN-кэша), заново объединяем данные с локальными и повторяем публикацию.
+     */
     private suspend fun runSyncWithConflictRetry(config: GitHubConfig): SyncSummary {
         var attempt = 0
         while (true) {
             try {
-                return doSync(config)
+                return doSync(config, forceApiReads = attempt > 0)
             } catch (conflict: GitHubConflictException) {
-                if (attempt >= 1) throw conflict
+                if (attempt >= MAX_CONFLICT_RETRIES) throw conflict
                 attempt++
-                SyncDiagnosticLog.event("SYNC_CONFLICT_RETRY", "attempt=$attempt")
+                SyncDiagnosticLog.event(
+                    "SYNC_CONFLICT_RETRY",
+                    "attempt=$attempt forceApiReads=true"
+                )
+                delay(300L * attempt + kotlin.random.Random.nextLong(0L, 250L))
             }
         }
     }
@@ -106,8 +114,11 @@ class SyncManager(
         val deletedChallengeIds: List<String>
     )
 
-    private suspend fun doSync(config: GitHubConfig): SyncSummary {
-        val client: RemoteStorage = SyncDiagnosticRemoteStorage(remoteStorageFor(config), backendName())
+    private suspend fun doSync(config: GitHubConfig, forceApiReads: Boolean = false): SyncSummary {
+        val client: RemoteStorage = SyncDiagnosticRemoteStorage(
+            remoteStorageFor(config, forceApiReads = forceApiReads),
+            backendName()
+        )
         val cache = mutableMapOf<String, RemoteFile?>()
 
         SyncDiagnosticLog.event("SYNC_STEP", "1 read sync index + catalog + standings")
@@ -1075,6 +1086,7 @@ class SyncManager(
         value.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120).ifBlank { "item" }
 
     companion object {
+        private const val MAX_CONFLICT_RETRIES = 2
         const val SYNC_TIMEOUT_MS = 60_000L
         const val SYNC_TIMEOUT_MESSAGE = "Синхронизация не завершилась за 60 секунд. Повторите позже."
         const val PATH_CATALOG = "data/catalog.json"

@@ -54,14 +54,12 @@ export async function saveChartColor(client, user, chartColor, { updateMetadata 
 
   const metadata = user.user_metadata || {}
   const participantCode = String(metadata.participant_code || metadata.code || '').trim().slice(0, 80)
-  const { error } = await client
-    .from('participant_settings')
-    .upsert({
-      user_id: user.id,
-      participant_code: participantCode,
-      chart_color: color,
-      updated_at: new Date().toISOString()
-    }, { onConflict: 'user_id' })
+  // Прямой upsert в participant_settings требует SELECT на user_id, который
+  // закрыт для authenticated после миграции приватности. Пишем через RPC.
+  const { error } = await client.rpc('save_participant_chart_color', {
+    p_participant_code: participantCode,
+    p_chart_color: color
+  })
   if (error) throw error
 
   // В saveProfile auth.updateUser уже вызван с chart_color — второй запрос не нужен.

@@ -9,7 +9,7 @@ Android-приложение и публичный сайт для челлен�
 места.
 
 - Сайт: <https://romanlyavin.github.io/online-challenges/>
-- APK: [OnlineChallenges-1.6.18.apk](OnlineChallenges-1.6.18.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
+- APK: [OnlineChallenges-1.6.19.apk](OnlineChallenges-1.6.19.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
 - Пакет: `com.onlinechallenges.app`
 - Минимальная версия Android: 8.0 (API 26), целевая — API 35
 
@@ -229,6 +229,12 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 ```
 
 Готовый APK: `app\build\outputs\apk\release\app-release.apk`.
+
+## Изменения 1.6.19
+
+- Оптимизация синхронизации данных: автоматическое разрешение конфликтов при синхронизации с нескольких устройств.
+- Сайт: исправлено сохранение цвета графика в профиле.
+- Android + web version `1.6.19`.
 
 ## Изменения 1.6.18
 
@@ -537,6 +543,16 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 - Повторный ввод кода приглашения больше не перезаписывает данные челленджа.
 - Организатор может изменить дату окончания и удалить челлендж.
 - Удалённые челленджи и их отметки не возвращаются при синхронизации.
+
+## Проверка APK 1.6.19
+
+- Артефакт: `OnlineChallenges-1.6.19.apk`
+- Пакет: `com.onlinechallenges.app`
+- Версия: `1.6.19 (32)`
+- Размер: 2 482 975 байт
+- SHA-256: `7D10CB4F53840DB549C1D52017C3A3CC93E321B495FCF4685FBCD6A248A79FFD`
+- Сертификат подписи: совпадает с релизами 1.2.0+ (SHA-256 `9fc6a9cf0ca53fbb668b21f6986ebec27c929a29975903d8169308aa08aee2d8`)
+- Проверено: `apksigner` Verifies, `aapt2` version `1.6.19 (32)`, `zipalign` passed; `testDebugUnitTest` (128 тестов), `lintRelease`, `assembleRelease`; web `npm test` (59 тестов), `npm run build`.
 
 ## Проверка APK 1.6.18
 
