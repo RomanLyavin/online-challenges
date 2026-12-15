@@ -20,3 +20,4 @@ spec.md
 .dev.vars
 *.pem
 screenshots/
+.git-rewrite/
