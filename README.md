@@ -9,7 +9,7 @@ Android-приложение и публичный сайт для челлен�
 места.
 
 - Сайт: <https://romanlyavin.github.io/online-challenges/>
-- APK: [OnlineChallenges-1.6.20.apk](OnlineChallenges-1.6.20.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
+- APK: [OnlineChallenges-1.6.20.1.apk](OnlineChallenges-1.6.20.1.apk) · [последний релиз](https://github.com/RomanLyavin/online-challenges/releases/latest)
 - Пакет: `com.onlinechallenges.app`
 - Минимальная версия Android: 8.0 (API 26), целевая — API 35
 
@@ -237,6 +237,12 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 ```
 
 Готовый APK: `app\build\outputs\apk\release\app-release.apk`.
+
+## Изменения 1.6.20.1
+
+- Исправлено подключение Google Health Connect: приложение теперь корректно открывает системный экран разрешений на чтение шагов и сна на Android 14/15 и показывает запрос доступа.
+- Убраны лишние разрешения на устройства поблизости/Bluetooth.
+- Android + web version `1.6.20.1`.
 
 ## Изменения 1.6.20
 
@@ -559,6 +565,17 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 - Повторный ввод кода приглашения больше не перезаписывает данные челленджа.
 - Организатор может изменить дату окончания и удалить челлендж.
 - Удалённые челленджи и их отметки не возвращаются при синхронизации.
+
+## Проверка APK 1.6.20.1
+
+- Артефакт: `OnlineChallenges-1.6.20.1.apk`
+- Пакет: `com.onlinechallenges.app`
+- Версия: `1.6.20.1 (34)`
+- Размер: 2 652 603 байт
+- SHA-256: `8FBDD30C14A9CAE21602E95E01E2334A993D17DFDAF4119EC97E66C337EAF677`
+- Сертификат подписи: совпадает с релизами 1.2.0+ (SHA-256 `9fc6a9cf0ca53fbb668b21f6986ebec27c929a29975903d8169308aa08aee2d8`)
+- Проверено в эмуляторе Android 15 (`startline_avd`): приложение открывает системный запрос Health Connect «Allow Онлайн челленджи to access Health Connect?» с шагами и сном, после «Allow all» разрешения `READ_STEPS`/`READ_SLEEP` выдаются, раздел настроек показывает «Подключено: шаги и сон загружаются из Health Connect» и запускает импорт.
+- Проверено: `apksigner` Verifies, `aapt2` version `1.6.20.1 (34)`, разрешения только `INTERNET`, `REQUEST_INSTALL_PACKAGES`, `health.READ_STEPS`, `health.READ_SLEEP` (без Bluetooth/устройств поблизости), `zipalign` passed; `testDebugUnitTest` (136 тестов), `lintRelease`, `assembleRelease`; web `npm test` (59 тестов), `npm run build`.
 
 ## Проверка APK 1.6.20
 
