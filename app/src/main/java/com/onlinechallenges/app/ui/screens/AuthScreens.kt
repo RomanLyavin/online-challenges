@@ -325,7 +325,8 @@ fun VerifyScreen(vm: AppViewModel) {
         Text("Подтвердите email", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(6.dp))
         Text(
-            "Мы отправили код подтверждения на $email. Введите шестизначный код из письма.",
+            "Мы отправили письмо на $email. Откройте его на этом телефоне и нажмите ссылку подтверждения " +
+                "или введите код, если он есть в письме.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -337,8 +338,9 @@ fun VerifyScreen(vm: AppViewModel) {
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    "Код приходит на настоящую почту и действует один час. Если вы открыли ссылку из письма " +
-                        "на телефоне, приложение подтвердит email автоматически.",
+                    "Ссылка и код действуют ограниченное время. Если в письме только ссылка, откройте её " +
+                        "на этом телефоне — приложение подтвердит email автоматически. Письмо с другого " +
+                        "устройства не откроет приложение.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
