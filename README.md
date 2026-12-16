@@ -13,6 +13,9 @@ Android-приложение и публичный сайт для челлен�
 - Пакет: `com.onlinechallenges.app`
 - Минимальная версия Android: 8.0 (API 26), целевая — API 35
 
+<img width="300" alt="Screenshot_20261216_183344" src="https://github.com/user-attachments/assets/10ea8271-5a04-481c-94e5-28a12e13f62c" />
+<img width="300" alt="Screenshot_20261216_183405" src="https://github.com/user-attachments/assets/7bef24b4-ccf4-4a86-a379-77e23ac2e079" />
+
 ## Возможности
 
 - Регистрация и вход по email и паролю через Supabase Auth — и в приложении,
@@ -243,6 +246,10 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 - Исправлено подключение Google Health Connect: приложение теперь корректно открывает системный экран разрешений на чтение шагов и сна на Android 14/15 и показывает запрос доступа.
 - Убраны лишние разрешения на устройства поблизости/Bluetooth.
 - Android + web version `1.6.20.1`.
+
+<img width="300" alt="Screenshot_20261216_183119" src="https://github.com/user-attachments/assets/6ca00f1f-8898-4bc1-9ac6-beecfaf00f3a" />
+<img width="300" alt="Screenshot_20261216_183243" src="https://github.com/user-attachments/assets/7b903670-9eda-4f70-95a4-b47cbf08d2ec" />
+<img width="300" alt="Screenshot_20261216_183034" src="https://github.com/user-attachments/assets/3b889292-8096-4962-8f5f-275d516d56ba" />
 
 ## Изменения 1.6.20
 
