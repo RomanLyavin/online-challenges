@@ -441,6 +441,36 @@ function App() {
   const repoUrl = standings?.repoUrl || 'https://github.com/RomanLyavin/online-challenges'
   const pagesUrl = standings?.pagesUrl || 'https://romanlyavin.github.io/online-challenges/'
 
+  useEffect(() => {
+    const titles = {
+      home: 'Онлайн-челленджи — бесплатно в вебе и на Android',
+      catalog: 'Каталог активностей — онлайн-челленджи по шагам, сну и спорту',
+      account: 'Личный кабинет — Онлайн челленджи',
+      support: 'Поддержать проект — Онлайн челленджи',
+      about: 'О программе — Онлайн челленджи'
+    }
+    const descriptions = {
+      home: 'Бесплатные онлайн-челленджи и соревнования по шагам, сну, бегу и тренировкам: цели, подтверждения, рейтинг, награды и медали в веб-версии и Android.',
+      catalog: 'Каталог активностей онлайн-челленджей: шаги, сон, пробежка, отжимания, планка, пресс, танцы, футбол, лыжи, коньки и другие цели.',
+      account: 'Личный кабинет «Онлайн челленджи»: профиль, челленджи, отметки, награды и медали.',
+      support: 'Поддержать бесплатный проект «Онлайн челленджи».',
+      about: 'О приложении и сайте «Онлайн челленджи»: бесплатные челленджи по активности для Android и веба.'
+    }
+    const title = selectedChallenge
+      ? `${selectedChallenge.title} — онлайн-челлендж | Онлайн челленджи`
+      : titles[tab] || titles.home
+    const description = selectedChallenge
+      ? `Онлайн-челлендж «${selectedChallenge.title}»: цели, участники, рейтинг, отметки и медали на сайте «Онлайн челленджи».`
+      : descriptions[tab] || descriptions.home
+    document.title = title
+    const meta = document.querySelector('meta[name="description"]')
+    if (meta) meta.setAttribute('content', description)
+    const ogTitle = document.querySelector('meta[property="og:title"]')
+    if (ogTitle) ogTitle.setAttribute('content', title)
+    const ogDescription = document.querySelector('meta[property="og:description"]')
+    if (ogDescription) ogDescription.setAttribute('content', description)
+  }, [tab, selectedChallenge?.id, selectedChallenge?.title])
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -547,6 +577,7 @@ function App() {
             onSupport={() => navigate('support')}
           />
         )}
+        <SiteFooter repoUrl={repoUrl} />
       </main>
 
       <nav className="bottom-nav" aria-label="Разделы">
@@ -1284,6 +1315,75 @@ function AboutView({ repoUrl, pagesUrl, onSupport }) {
       </div>
       <p className="muted">Версия {APP_VERSION}. Веб-версия всегда соответствует последней публикации.</p>
     </section>
+  )
+}
+
+function SiteFooter({ repoUrl }) {
+  const faq = [
+    {
+      q: 'Онлайн-челленджи бесплатные?',
+      a: 'Да. Создание челленджей, участие в соревнованиях, отметки, рейтинг, награды и медали в «Онлайн челленджах» бесплатны — платной подписки нет.'
+    },
+    {
+      q: 'Какие активности можно отслеживать?',
+      a: 'Шаги, пробежку, сон, отжимания, приседания, планку, пресс, чистку зубов, домашнюю работу, танцы, футбол, лыжи, коньки и свои активности. Шаги и сон в Android можно автоматически загружать из Google Health Connect.'
+    },
+    {
+      q: 'Как начисляются баллы, награды и медали?',
+      a: 'Один балл даётся за каждую полностью выполненную цель с подтверждением: фото, видео, отметкой другого участника или данными Health Connect. В завершённых челленджах первые три места получают медали, которые видны в профиле и рейтинге.'
+    },
+    {
+      q: 'Есть ли веб-версия и Android-приложение?',
+      a: 'Да: сайт работает в браузере на компьютере и телефоне, а Android-приложение можно бесплатно скачать из GitHub Releases. Данные синхронизируются между устройствами.'
+    },
+    {
+      q: 'Можно ли проводить приватные челленджи?',
+      a: 'Да: приватный челлендж открывается по коду приглашения, а его цели, отметки, фото и подтверждения шифруются.'
+    }
+  ]
+  return (
+    <footer className="seo-footer">
+      <div className="seo-footer-inner">
+        <h2>Онлайн-челленджи бесплатно — в веб-версии и на Android</h2>
+        <p>
+          «Онлайн челленджи» — это бесплатные онлайн-челленджи и соревнования по шагам, сну, бегу,
+          отжиманиям, планке, прессу и другим активностям. Создавайте личные и групповые челленджи,
+          ставьте ежедневные цели, подтверждайте выполнение фото, видео или отметкой другого участника,
+          получайте баллы, награды и медали. Сайт работает в браузере, а Android-приложение
+          поддерживает Google Health Connect и автоматическую загрузку шагов и сна.
+        </p>
+        <div className="seo-columns">
+          <div>
+            <h3>Соревнования и рейтинг</h3>
+            <p>Участники соревнуются по сумме баллов, проценту выполнения целей и активности. На сайте видны рейтинг, подиумы, последние отметки и график баллов по дням.</p>
+          </div>
+          <div>
+            <h3>Награды и медали</h3>
+            <p>За 1–3 места в завершённых челленджах начисляются золотые, серебряные и бронзовые медали. Они отображаются в профиле и общем рейтинге.</p>
+          </div>
+          <div>
+            <h3>Бесплатно и приватно</h3>
+            <p>Платная подписка не нужна. Приватные челленджи защищены шифрованием и открываются по коду приглашения; на сайте по ним видны только имена, очки и места.</p>
+          </div>
+        </div>
+        <div className="seo-faq">
+          <h3>Частые вопросы</h3>
+          {faq.map((item) => (
+            <details key={item.q}>
+              <summary>{item.q}</summary>
+              <p>{item.a}</p>
+            </details>
+          ))}
+        </div>
+        <p className="seo-links">
+          <a href="./online-challenges.html">О проекте</a> ·{' '}
+          <a href={`${repoUrl}/releases/latest`} target="_blank" rel="noreferrer">Скачать APK для Android</a> ·{' '}
+          <a href={`${repoUrl}`} target="_blank" rel="noreferrer">GitHub</a> ·{' '}
+          <a href="./privacy-policy.html">Политика конфиденциальности</a> ·{' '}
+          <a href="./data-rights.html">Права на данные</a>
+        </p>
+      </div>
+    </footer>
   )
 }
 

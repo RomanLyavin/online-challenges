@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /data/private/
+Disallow: /data/v2/
+Sitemap: https://romanlyavin.github.io/online-challenges/sitemap.xml

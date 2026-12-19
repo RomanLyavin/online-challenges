@@ -486,3 +486,26 @@ a { color: var(--brand); }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }
 }
+
+/* SEO-блок в подвале сайта */
+.seo-footer {
+  margin-top: 28px;
+  padding: 22px 0 8px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.seo-footer-inner { display: grid; gap: 12px; }
+.seo-footer h2 { margin: 0; font-size: 18px; color: var(--text); }
+.seo-footer h3 { margin: 0 0 4px; font-size: 14px; color: var(--text); }
+.seo-footer p { margin: 0; }
+.seo-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.seo-faq details { margin: 4px 0; }
+.seo-faq summary { cursor: pointer; color: var(--text); font-weight: 600; }
+.seo-faq p { margin: 4px 0 0; }
+.seo-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.seo-links a { color: var(--brand); }
+@media (max-width: 700px) {
+  .seo-columns { grid-template-columns: 1fr; }
+}
