@@ -16,6 +16,7 @@ keystore.properties
 /web/.env.local
 /web/.env.*.local
 spec.md
+продвижение.md
 .engram/
 .dev.vars
 *.pem
