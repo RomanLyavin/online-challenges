@@ -19,6 +19,8 @@ for required in [
     "sitemap.xml",
     "SoftwareApplication",
     "FAQPage",
+    "mc.yandex.ru/metrika/tag.js?id=115215771",
+    "ym(115215771,",
 ]:
     assert required in html or (root / "web" / "public" / required).exists(), required
 print("SEO validation OK")
